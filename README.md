@@ -8,17 +8,26 @@ A workspace map for [Orca](https://orca.dev) on macOS. Group projects, worktrees
 
 [中文使用指南](docs/guide.zh-CN.md) · [权限和数据](#权限和数据) · [MIT License](LICENSE)
 
+## 0.13.2 更新
+
+- **总览**　收起项目后，蓝色和绿色数字分别显示下级工作中、未读的工作区数。点数字只展开相关路径，按 Esc 恢复原布局。
+- **精简工作区**　同名条目显示项目名，支持按项目搜索。通过上级跟进的未读分支单独提示，点「查看分支」即可定位。
+- **双屏与未读**　在聊天窗口按 ⌥F2。星图会核对窗口焦点，无法确定时保留未读。一个窗口获得焦点不会解除另一窗口的隐名保护。Bot 清单暂时缺失时保留各轮次的已读记录。
+- **刷新**　优先更新工作状态。连续查看未读时，有可用清单就不必等整轮刷新结束。仍可手动刷新全部数据。
+
 ## 安装
 
-需要 macOS 和 Orca 1.4.321 或更高版本。在 Orca 的「设置 → 插件 → 添加插件 → 从 Git URL」中填写 `https://github.com/812344707/AsterCrew#v0.13.1`，也可以使用 Orca CLI。
+[在 Orca 社区插件库查看 AsterCrew](https://orca.dev/plugins/812344707/astercrew)。已从社区安装的用户可在 Orca 的插件设置中检查更新，保留现有插件标识和布局。
+
+需要 macOS 和 Orca 1.4.321 或更高版本。在 Orca 的「设置 → 插件 → 添加插件 → 从 Git URL」中填写 `https://github.com/812344707/AsterCrew#v0.13.2`，也可以使用 Orca CLI。
 
 ```sh
-orca plugin install 812344707/AsterCrew@v0.13.1
+orca plugin install 812344707/AsterCrew@v0.13.2
 ```
 
 请核对发布者 **812344707**、仓库、版本、代码执行方式及下方访问范围。命令行首次提示 `approval_required` 时，阅读授权清单后自行决定是否按 Orca 给出的指令确认。无需单独安装 npm 包。
 
-想先看界面，可以下载[带版本标签的源码](https://github.com/812344707/AsterCrew/archive/refs/tags/v0.13.1.zip)，解压后在浏览器打开 `ui/index.html`。离线预览使用虚构数据，无法操作真实工作区。本文中的截图也都使用虚构数据。
+想先看界面，可以下载[带版本标签的源码](https://github.com/812344707/AsterCrew/archive/refs/tags/v0.13.2.zip)，解压后在浏览器打开 `ui/index.html`。离线预览使用虚构数据，无法操作真实工作区。本文中的截图也都使用虚构数据。
 
 ## 第一次打开
 

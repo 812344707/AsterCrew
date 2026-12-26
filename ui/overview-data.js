@@ -37,8 +37,44 @@ const OverviewData=(()=>{
     }
     return visible
   }
-  function marked(tree,ids=[],query='',status='all'){
+  const projectName=(tree,n)=>!tree.mask&&n.kind==='space'?tree.nodes.get(n.scope)?.label||'':''
+  function bookmarkMatch(tree,query){
     const match=tree.matcher(query)
+    return match&&((n)=>match(n.kind==='space'?{...n,context:projectName(tree,n)}:n))
+  }
+  // Calculate collisions before filtering: narrowing the search must never
+  // remove the project name that distinguishes the chosen workspace.
+  function duplicateLabels(tree,ids){
+    const labels=new Map(),buckets=new Map()
+    if(tree.mask)return labels
+    for(const id of new Set(ids)){
+      const n=tree.nodes.get(id)
+      if(n?.kind!=='space')continue
+      const name=n.label.normalize('NFKC').toLowerCase().trim()
+      if(!buckets.has(name))buckets.set(name,[])
+      buckets.get(name).push(n)
+    }
+    for(const group of buckets.values())if(group.length>1){
+      const projects=group.map(n=>projectName(tree,n))
+      for(const [i,n] of group.entries()){
+        const project=projects[i]
+        const same=projects.indexOf(project)!==projects.lastIndexOf(project)
+        const extra=same&&(n.branch&&n.branch!==n.label?n.branch:tree.nodes.get(n.parent)?.label)
+        labels.set(n.id,extra&&extra!==project?project+' · '+extra:project)
+      }
+    }
+    return labels
+  }
+  function inheritedUnread(tree,ids){
+    const pinned=new Set(ids)
+    let count=0
+    for(const n of tree.nodes.values()){
+      if(n.kind==='space'&&n.unread&&!pinned.has(n.id)&&tree.path(n).some(p=>pinned.has(p.id)))count++
+    }
+    return count
+  }
+  function marked(tree,ids=[],query='',status='all'){
+    const match=bookmarkMatch(tree,query)
     return [...new Set(ids)].map(id=>tree.nodes.get(id)).filter(n=>{
       if(!n||!['space','bot'].includes(n.kind))return false
       if(status==='unread'&&!n.unread||status==='running'&&!n.running)return false
@@ -49,12 +85,14 @@ const OverviewData=(()=>{
   // with both signals is relevant to both filters.
   function statusCounts(tree,ids,compact,query,api){
     const picked=new Set(ids)
-    const {matches,filter}=api.find(tree,query)
+    const {matches,filter}=compact?{}:api.find(tree,query)
+    const match=compact&&bookmarkMatch(tree,query)
     const totals={running:0,unread:0}
     for(const n of tree.nodes.values()){
       if((n.kind!=='space'&&n.kind!=='bot')||(!n.running&&!n.unread))continue
       const path=compact?[n]:tree.path(n)
       if(!path.some(a=>picked.has(a.id)))continue
+      if(match&&!match(n))continue
       if(filter&&!path.some(a=>matches.has(a.id)))continue
       if(n.running)totals.running++
       if(n.unread)totals.unread++
@@ -151,6 +189,6 @@ const OverviewData=(()=>{
     const a=Math.max(box.low,scrollY+step/2),b=Math.min(box.high,scrollY+h-step/2)
     return Math.max(box.low,Math.min(box.high,(a+b)/2))
   }
-  return {ordered,move,layout,curve,position,pinned,selection,marked,statusCounts}
+  return {ordered,move,layout,curve,position,pinned,selection,marked,statusCounts,duplicateLabels,inheritedUnread,bookmarkMatch}
 })()
 if(typeof module!=='undefined')module.exports=OverviewData

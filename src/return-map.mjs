@@ -3,7 +3,7 @@ import { lstat, realpath } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { isAbsolute, join } from 'node:path'
 import { isLocal, listSpaces, sid } from './cli.mjs'
-import { keyOf } from './model.mjs'
+import { activeRows, distinctLocalWindows, entryKey, focusedRow, usableMap, windowFocus } from './window-focus.mjs'
 import { validId } from './organization.mjs'
 const manifest=createRequire(import.meta.url)('../orca-plugin.json')
 const owner=new URL(manifest.repository).pathname.split('/')[1].toLowerCase()
@@ -18,7 +18,6 @@ export async function installedKey(run){
   if(candidates.length===1)return candidates[0].pluginKey
 }
 export const HOME_KEY='map-entry.v1'
-const token=(wid,instance,path)=>keyOf('map-entry',wid,instance,path)
 const isPanel=c=>c?.panel?.surface==='panel'&&c.panel.contributionId==='map'
 const isEditor=c=>c?.panel?.surface==='editor'&&c.panel.contributionId==='canvas'
 const isNode=v=>validId(v)||v==='none'||typeof v==='string'&&/^b-(?:none|[a-f0-9]{24})-[a-f0-9]{24}$/.test(v)
@@ -56,16 +55,16 @@ function ownsChat(w,route){
   const id=sid(route.chat)
   return !!id&&w.agents?.filter(a=>sid(a.orcaSessionId)===id).length===1
 }
-async function atBot(run,route){
+async function atBot(run,route,host,mapKey){
   // The desktop can acknowledge focus before the active flag catches up.
   // Retry only the read, never the command showing the panel.
   for(const delay of [0,80,160]){
     if(delay)await new Promise(done=>setTimeout(done,delay))
     const inv=await listSpaces(run)
     if(inv.truncated||!Array.isArray(inv.worktrees))return false
-    const active=inv.worktrees.filter(w=>w.isActive===true)
-    if(active.length>1||active.length&&!isLocal(active[0]))return false
-    if(active.length&&ownsChat(active[0],route))return true
+    const {current,ambiguous}=await windowFocus(inv,host,mapKey,{confirm:true})
+    if(ambiguous)return false
+    if(current&&ownsChat(current,route)&&inv.worktrees.filter(w=>w.isActive&&ownsChat(w,route)).length===1)return true
     if(!inv.worktrees.some(w=>ownsChat(w,route)))return false
   }
   return false
@@ -89,7 +88,7 @@ export function attachReturn(orca,run,locate=entry,busy=()=>false){
       const until=Math.min(Date.now()+1600,ticket.until)
       let confirmed=false
       try{
-        if(!focused||Date.now()>until||!await atBot(run,route)||Date.now()>until)return
+        if(!focused||Date.now()>until||!await atBot(run,route,orca.host,registered)||Date.now()>until)return
         confirmed=true
         // A single explicit panel request wins over the destination's default
         // tab. It neither opens the editor nor takes keyboard focus from chat.
@@ -104,17 +103,29 @@ export function attachReturn(orca,run,locate=entry,busy=()=>false){
     // "worktree show active" follows the process directory. The inventory's
     // isActive flag follows the window, including when the plugin runs elsewhere.
     const inv=await listSpaces(run)
-    let matches=inv.worktrees.filter(w=>w.isActive===true)
+    if(inv.truncated||!Array.isArray(inv.worktrees)){warn('no_unique_workspace');return null}
+    let matches=activeRows(inv)
     if(!inv.worktrees.some(w=>typeof w.isActive==='boolean')){
-      const id=(await orca.host.call('workspace.readContext',{}))?.workspaceId
-      if(!id){warn('no_context');return null}
-      matches=inv.worktrees.filter(w=>w.worktreeId&&
-        [w.identity?.key,w.worktreeId,'worktree:'+w.worktreeId,'folder:'+w.worktreeId].includes(id))
+      const row=await focusedRow(inv,orca.host)
+      matches=row?[row]:[]
+    }else if(matches.length>1){
+      if(!distinctLocalWindows(inv,matches)){warn('no_unique_workspace');return null}
+      // A fresh frame can mount while the user is working in the other
+      // window. Reuse the exact instance registered by an earlier editor.
+      const saved=registered||await orca.storage.get(HOME_KEY)
+      if(saved!=null)matches=matches.filter(w=>usableMap(w)&&entryKey(w)===saved)
+      else{
+        // First registration is editor-only. Check just the fixed
+        // filename on active local roots, never search the inventory.
+        const found=[]
+        for(const w of matches)if(usableMap(w)&&await locate(w.path))found.push(w)
+        matches=found
+      }
     }
-    if(inv.truncated||matches.length!==1){warn('no_unique_workspace');return null}
+    if(matches.length!==1){warn('no_unique_workspace');return null}
     const w=matches[0]
-    if(!isLocal(w)||w.botHome||!w.worktreeId||!w.worktreeInstanceId||!w.path||!await locate(w.path)){warn('no_entry');return null}
-    const key=token(w.worktreeId,w.worktreeInstanceId,w.path)
+    if(!usableMap(w)||!await locate(w.path)){warn('no_entry');return null}
+    const key=entryKey(w)
     if(registered!==key){
       registered=key
       try{
@@ -151,13 +162,12 @@ export function attachReturn(orca,run,locate=entry,busy=()=>false){
       }
       if(home!=null&&!validId(home)){warn('not_registered');return '请在工作区根目录打开 blank.aimap，登记返回位置。'}
       const inv=await listSpaces(run)
-      const usable=w=>isLocal(w)&&!w.botHome&&!w.isArchived&&w.path&&w.worktreeId&&w.worktreeInstanceId
       // First use may resolve the fixed entry of the active local workspace.
       // Never scan other directories or replace a stale registration by guessing.
       const matches=home==null?inv.worktrees.filter(w=>w.isActive===true):
-        inv.worktrees.filter(w=>usable(w)&&token(w.worktreeId,w.worktreeInstanceId,w.path)===home)
+        inv.worktrees.filter(w=>usableMap(w)&&entryKey(w)===home)
       const firstUse='请在当前工作区根目录新建或打开 blank.aimap。'
-      if(inv.truncated||matches.length!==1||!usable(matches[0])){
+      if(inv.truncated||matches.length!==1||!usableMap(matches[0])){
         return home==null?firstUse:'原地图工作区已变化，请重新打开 blank.aimap。'
       }
       const file=await locate(matches[0].path)
@@ -178,6 +188,7 @@ export function attachReturn(orca,run,locate=entry,busy=()=>false){
   }
   orca.commands?.register('returnToMap',()=>back())
   return {
+    get mapKey(){return registered},
     get bringing(){return bringing},prepareBot,
     async showEditor(ctx){
       if(!isPanel(ctx))return {ok:false,code:'invalid'}

@@ -1,9 +1,10 @@
 // Build destinations from current local Orca inventories, never from webview input.
 import { setTimeout as pause } from 'node:timers/promises'
 import { isLocal, listSpaces, resolveWorkspace, sid, navigate } from './cli.mjs'
-import { slimAgent, slimWorkspace } from './collect.mjs'
+import { liveInventory } from './collect.mjs'
 import { assemble, keyOf } from './model.mjs'
 import { annotate } from './organization.mjs'
+import { entryKey, windowFocus, unchangedWindows } from './window-focus.mjs'
 
 const one=(list,match)=>{
   if(!Array.isArray(list))return
@@ -31,13 +32,12 @@ function currentSpace(inv,t){
 
 // A keypress refreshes the two state inventories, without rescanning frequency,
 // schedules, chat history or old dispatches for every hop.
-export async function readTurns(run,raw,org){
-  const [inv,agents]=await Promise.all([listSpaces(run),run(['agent','list'])])
-  if(inv?.truncated||agents?.truncated||!Array.isArray(inv?.worktrees)||!Array.isArray(agents?.agents))throw Error('partial')
-  const local=agents.agents.filter(isLocal).map(slimAgent)
-  const spaces=inv.worktrees.filter(isLocal).map(slimWorkspace)
-  const model=annotate(assemble({spaces,agents:local,bots:raw.bots,relations:[],warnings:[]}),org)
-  return {model,inv,local}
+export async function readTurns(run,raw,org,compose=sample=>annotate(assemble(sample),org)){
+  const {inv,agents:local,spaces}=await liveInventory(run)
+  // A fast inventory does not repair missing Bot sessions. Preserve the
+  // incomplete flag so a temporarily missing turn keeps its acknowledgement.
+  const model=compose({...raw,spaces,agents:local,relations:raw.relations||[],warnings:raw.warnings||[]})
+  return {model,inv,local,spaces}
 }
 export function targetFor(turn,{model,inv,local}){
   const route=model.routes.get(turn.id)
@@ -56,8 +56,10 @@ export function targetFor(turn,{model,inv,local}){
 }
 
 export function chooseUnread(turns,data,visited=[]){
-  const active=one(data.inv.worktrees,w=>w.isActive===true&&isLocal(w))
-  const candidates=turns.map(t=>targetFor(t,data)).filter(Boolean)
+  if(data.focus?.ambiguous)return
+  const active=data.focus?.current||one(data.inv.worktrees,w=>w.isActive===true&&isLocal(w))
+  const candidates=turns.map(t=>targetFor(t,data)).filter(t=>t&&
+    !data.focus?.others?.includes(entryKey({worktreeId:t.wid,worktreeInstanceId:t.instance,path:t.path})))
   const rank=t=>visited.indexOf(t.spaceId)
   const here=t=>Number(t.wid===active?.worktreeId)
   // A workspace-only hop stays unread. Rotate even when no reminder was
@@ -66,7 +68,7 @@ export function chooseUnread(turns,data,visited=[]){
     a.at-b.at||a.id.localeCompare(b.id))[0]
 }
 
-async function selected(target,run,allowed){
+async function selected(target,run,allowed,host,mapKey,prior){
   // The window may apply the focus request a little after the public command.
   // Retry only reads. Never retry an open or switch automatically.
   for(const delay of [0,90,180,320,540]){
@@ -75,12 +77,25 @@ async function selected(target,run,allowed){
     const inv=await listSpaces(run)
     const w=currentSpace(inv,target)
     if(!w)return false
-    if(w.isActive===true&&one(inv.worktrees,x=>x.isActive===true)===w)return allowed()
+    const focus=await windowFocus(inv,host,mapKey,{confirm:true})
+    if(w.isActive===true&&focus.current===w&&unchangedWindows(prior,focus))return allowed()
   }
   return false
 }
-export async function enterUnread(target,run,{host,allowed=()=>true}){
-  const valid=async()=>allowed()&&!!currentSpace(await listSpaces(run),target)&&allowed()
+export async function enterUnread(target,run,{host,allowed=()=>true,mapKey,initial}){
+  let prior=initial
+  const valid=async()=>{
+    if(!allowed())return false
+    const inv=await listSpaces(run)
+    const w=currentSpace(inv,target)
+    if(!w||!allowed())return false
+    const focus=await windowFocus(inv,host,mapKey)
+    if(focus.ambiguous||w.isActive&&w!==focus.current)return false
+    if(prior&&(!unchangedWindows(prior,focus)||prior.current&&
+      (!focus.current||entryKey(prior.current)!==entryKey(focus.current))))return false
+    prior=focus
+    return allowed()
+  }
   if(!(await valid()))return false
   if(target.kind==='chat'){
     // navigate verifies the Bot and the open chat, and rechecks this turn
@@ -95,5 +110,5 @@ export async function enterUnread(target,run,{host,allowed=()=>true}){
     if((await host.call('workspace.open',{workspaceId}))?.opened!==true)return false
   }else return false
   // A public workspace open never proves that a particular chat was selected.
-  return await selected(target,run,allowed)?target.kind:false
+  return await selected(target,run,allowed,host,mapKey,prior)?target.kind:false
 }

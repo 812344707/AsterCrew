@@ -185,7 +185,38 @@ const ProjectTree=(()=>{
       if(node&&inScope(node))for(const p of tree.path(node).slice(0,-1))placedParents.add(p.id)
     }
     const hasTimer=n=>n.timer==='active'||n.timer==='paused'
-    const allowed=n=>!opts.hiddenBots?.has(n.id)&&inScope(n)&&(!timed||hasTimer(n)||n.entries.some(e=>hasTimer(e.row)))&&(!active||n.total>0||n.partial)&&(!filter||include.has(n.id))
+    const eligible=n=>!opts.hiddenBots?.has(n.id)&&inScope(n)&&(!timed||hasTimer(n)||n.entries.some(e=>hasTimer(e.row)))&&(!active||n.total>0||n.partial)&&(!filter||include.has(n.id))
+    // The status buttons are transient. They disclose matching paths in just
+    // this project and never alter the saved hierarchy or workspace flags.
+    const grouped=new Set((opts.groups||[]).flatMap(g=>g.members))
+    const hidden=new Set(),disclose=new Set()
+    const peek=opts.peek,project=tree.nodes.get(peek?.id)
+    const signal=n=>n.kind==='space'&&!grouped.has(n.id)
+    if(project?.kind==='project'&&['running','unread'].includes(peek.kind)&&eligible(project)){
+      function select(n){
+        let hit=signal(n)&&n[peek.kind]
+        for(const child of n.children)if(eligible(child)){
+          if(select(child))hit=true
+          else hidden.add(child.id)
+        }
+        if(hit)disclose.add(n.id)
+        return hit
+      }
+      if(!select(project))hidden.clear()
+    }
+    const allowed=n=>!hidden.has(n.id)&&eligible(n)
+    function descendantCounts(kids){
+      let running=0,unread=0
+      function visit(n){
+        if(signal(n)){
+          if(n.running)running++
+          if(n.unread)unread++
+        }
+        for(const child of n.children)if(eligible(child))visit(child)
+      }
+      kids.forEach(visit)
+      if(running||unread)return {running,unread}
+    }
     const dense=!narrow&&origin===tree.root&&origin.children.filter(allowed).length>=15
     function children(n){
       // Keep a stable layout while counts change, including when the time range switches.
@@ -218,14 +249,14 @@ const ProjectTree=(()=>{
       const size=sizes?.get(n.id)
       const width=Number.isFinite(size?.w)?Math.max(minW,size.w):minW
       const height=Number.isFinite(size?.h)?Math.max(minH,size.h):minH
-      let expanded=hub||open.has(n.id)||!shut.has(n.id)&&(filter||timed||placedParents.has(n.id)||auto(n))
+      let expanded=hub||disclose.has(n.id)||open.has(n.id)||!shut.has(n.id)&&(filter||timed||placedParents.has(n.id)||auto(n))
       if(!expanded&&!shut.has(n.id)&&level==='auto'&&!narrow){
         if(origin===tree.root)expanded=!shallow&&depth===1&&n.kind==='project'&&kids.length<=(dense?1:3)
         else expanded=depth===1&&kids.length<=5&&origin.children.length<=7
         if(n.kind==='project'&&kids.some(k=>k.kind==='project'))expanded=true
       }
       let shown=expanded?kids:[]
-      if(!hub&&!filter&&!timed&&!placedParents.has(n.id)&&!open.has(n.id)&&!shut.has(n.id)&&
+      if(!hub&&!filter&&!timed&&!disclose.has(n.id)&&!placedParents.has(n.id)&&!open.has(n.id)&&!shut.has(n.id)&&
         (level==='projects'||(main&&level==='auto'&&(kids.length>3||depth>1||narrow)))&&origin===tree.root)
         shown=shown.filter(c=>c.kind==='project')
       const below=shown.flatMap(k=>{
@@ -234,7 +265,10 @@ const ProjectTree=(()=>{
       })
       const gap=depth===0?(dense?12:18):10
       const span=Math.max(height,below.reduce((sum,c)=>sum+c.span,0)+Math.max(0,below.length-1)*gap)
-      return {n,tint,depth,w:width,h:height,below,gap,span,canOpen:!!kids.length,hasChildren:!!n.children.length,
+      const summary=n.kind==='project'&&shown.length<kids.length?
+        descendantCounts(kids.filter(child=>!shown.includes(child))):undefined
+      return {n,tint,depth,w:width,h:height,below,gap,span,summary,
+        peek:n===project&&disclose.has(n.id)?peek.kind:null,canOpen:!!kids.length,hasChildren:!!n.children.length,
         expanded:!!kids.length&&shown.length===kids.length,match:matches.has(n.id)}
     }
     const base=tree.path(origin).find(x=>x.kind==='project')

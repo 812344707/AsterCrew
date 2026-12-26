@@ -345,7 +345,7 @@ test('a new Bot turn invalidates the shortcut both before focus and after confir
 test('unread navigation uses public workspace operations and local CLI helpers only',()=>{
   const code=src('src/unread.mjs')
   assert.deepEqual([...code.matchAll(/^import .+ from '([^']+)'/gm)].map(x=>x[1]),[
-    'node:timers/promises','./cli.mjs','./collect.mjs','./model.mjs','./organization.mjs'])
+    'node:timers/promises','./cli.mjs','./collect.mjs','./model.mjs','./organization.mjs','./window-focus.mjs'])
   assert.doesNotMatch(code,/\b(?:require|import)\s*\(|createRequire|process\./)
   assert.deepEqual([...code.matchAll(/host\.call\('([^']+)'/g)].map(x=>x[1]),['workspace.list','workspace.open'])
   assert.match(src('ui/board.js'),/result\?\.message/)

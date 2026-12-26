@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "astercrew",
   "name": "AsterCrew · AI 星图",
-  "version": "0.13.1",
+  "version": "0.13.2",
   "description": "Map projects, branches and bots on one canvas. 查看工作状态，一键定位有未读的工作区或 Bot 对话。中文界面，面向 macOS。",
   "author": { "name": "812344707", "url": "https://github.com/812344707" },
   "repository": "https://github.com/812344707/AsterCrew",

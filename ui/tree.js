@@ -25,7 +25,7 @@ function createProjectView({el,icon,E,mapStates,cardTags,dialog,createTitle,crea
   const open=new Set(),shut=new Set(),order=new Map(),palette=new Map()
   const pointers=new Map()
   const scopes={all:'所有',projects:'项目',bots:'Bot'}
-  let scope='',timed=false,drag=null,queued
+  let scope='',timed=false,drag=null,queued,peek=null
   let dragged=false
   const stageId='pc-stage'
   el.innerHTML=`
@@ -150,6 +150,7 @@ function createProjectView({el,icon,E,mapStates,cardTags,dialog,createTitle,crea
     return {tab:'tree',scope,timed,span,personal,active,focus:'all',level,full,open:[...open],shut:[...shut],zoom,x:offsetX,y:offsetY}
   }
   function restore(v){
+    peek=null
     span=v.span||7;personal=v.personal!==false;active=!!v.active;level=v.level||'auto'
     scope=v.scope||'';timed=!!v.timed
     open.clear();shut.clear()
@@ -163,7 +164,7 @@ function createProjectView({el,icon,E,mapStates,cardTags,dialog,createTitle,crea
     const positions=MapTeams.applyPoints(drawing.positions(),preview?.points)
     for(const g of list)for(const id of g.members)delete positions[id]
     const hiddenBots=MapTeams.attach(model,tree,list,scope,positions)
-    return {level,scope,timed,open,shut,order,palette,active,preview,groups:list,hiddenBots,
+    return {level,scope,timed,open,shut,order,palette,active,preview,groups:list,hiddenBots,peek:preview?null:peek,
       positions,linked:drawing.anchors(),query:search.value,width:stage.clientWidth,height:stage.clientHeight}
   }
   function loading(on){
@@ -245,6 +246,20 @@ function createProjectView({el,icon,E,mapStates,cardTags,dialog,createTitle,crea
     if(n.kind==='pending')return '未指定项目'
     return ''
   }
+  function statusButtons(b){
+    if(!b.peek&&!b.summary)return ''
+    const labels={running:'工作中',unread:'未读'}
+    const button=kind=>{
+      const count=b.summary[kind]
+      if(!count)return ''
+      const title='只展开「'+E(b.n.label)+'」下级'+labels[kind]+'的 '+count+' 个工作区'
+      return `<button data-descendants="${kind}" title="${title}" aria-label="${title}">${labels[kind]} ${count}</button>`
+    }
+    const content=b.peek?
+      `<button data-descendants="back" title="返回展开前的布局（Esc）" aria-keyshortcuts="Escape">收起${labels[b.peek]}分支 ×</button>`:
+      `<span>下级</span>${button('running')}${button('unread')}`
+    return `<div class="pc-descendants">${content}</div>`
+  }
   function nodeMarkup(b){
     const {n}=b,root=b===plan.hub
     const left=b.side===-1,what=kinds[n.kind]
@@ -271,6 +286,7 @@ function createProjectView({el,icon,E,mapStates,cardTags,dialog,createTitle,crea
     return `<div class="pc-node pc-${n.kind}${root?' pc-hub':''}${left?' pc-left':''}${working?' map-working':''}${unread?' map-unread':''}${saved?' pc-saved':''}${muted?' pc-muted':''}${b.match?' pc-match':''}" ${attrs}>
       <button class="pc-main" data-visit="${n.id}" aria-label="${E(n.label)}${branch?'，Git 分支 '+E(branch):''}，${op}${state}${timerLabels[n.timer]?'，'+timerLabels[n.timer]:''}" aria-keyshortcuts="Shift+F10" title="右键操作 · ${b.team?'拖出框即可移出分组':'拖动排列'} · ${E(loc)}${subtitle?' · '+E(subtitle):''}&#10;${what} · ${op}${state}">${content}${mapStates(n)}</button>
       ${cardTags(n,search.value)}
+      ${statusButtons(b)}
       ${toggle?`<button class="pc-toggle" data-fold="${n.id}" aria-expanded="${b.expanded}" title="${b.expanded?'收起下级':'展开下级'}" aria-label="${b.expanded?'收起':'展开'}${E(n.label)}">${icon(b.expanded?'minus':'plus')}</button>`:''}
       <button class="pc-more" data-menu="${n.id}" aria-haspopup="menu" aria-controls="pc-menu" aria-expanded="false"
         title="${saved?'已标记 · ':''}更多操作（右键）" aria-label="${E(n.label)}，${saved?'已标记，':''}更多操作">
@@ -332,10 +348,12 @@ function createProjectView({el,icon,E,mapStates,cardTags,dialog,createTitle,crea
     const grip=focused?.dataset.teamGrip
     const rename=focused?.dataset.teamRename
     const tagOwner=focused?.dataset.cardTag&&focused.closest('[data-card]')?.dataset.card
+    const statusOwner=focused?.dataset.descendants&&focused.closest('[data-card]')?.dataset.card
     const here=anchor&&plan?.visible.get(anchor)
     const {w,h}=area()
     lastW=w;lastH=h;lastInset=stage.offsetTop
     layoutCards(changes())
+    if(peek&&!plan.visible.get(peek.id)?.peek)peek=null
     teams.render()
     menu.sync()
     const rect=[plan.minX-14,plan.minY-14,plan.width+28,plan.height+28]
@@ -361,7 +379,12 @@ function createProjectView({el,icon,E,mapStates,cardTags,dialog,createTitle,crea
     returning=null
     if(grip)frames.querySelector('[data-team-grip="'+grip+'"]')?.focus({preventScroll:true})
     else if(rename)frames.querySelector('[data-team-rename="'+rename+'"]')?.focus({preventScroll:true})
-    else if(tagOwner){
+    else if(statusOwner){
+      const card=boxes.querySelector(`[data-card="${statusOwner}"]`)
+      const kind=focused.dataset.descendants
+      const target=card?.querySelector(`[data-descendants="${kind}"]`)||card?.querySelector('[data-descendants]')||card?.querySelector('.pc-main')
+      target?.focus({preventScroll:true})
+    }else if(tagOwner){
       const target=plan.visible.has(tagOwner)&&boxes.querySelector(`[data-card="${tagOwner}"]`)
       if(target)[...target.querySelectorAll('[data-card-tag]')].find(t=>t.dataset.cardTag===focused.dataset.cardTag)?.focus({preventScroll:true})
     }else if(retain&&retain[0])boxes.querySelector(`[data-${retain[1]}="${retain[0]}"]`)?.focus({preventScroll:true})
@@ -461,6 +484,7 @@ function createProjectView({el,icon,E,mapStates,cardTags,dialog,createTitle,crea
   }
   function locateTeam(id){
     if(!model||model.mask)return
+    peek=null
     search.value='';active=timed=false
     render()
     const g=plan.teams.find(t=>t.id===id)
@@ -518,7 +542,7 @@ function createProjectView({el,icon,E,mapStates,cardTags,dialog,createTitle,crea
     cancelDrag()
     search.value=''
     model=null;tree=null;plan=null;dirty=true
-    level='auto';active=false;preview=null;teams.clear()
+    level='auto';active=false;preview=null;peek=null;teams.clear()
     open.clear();shut.clear()
     boxes.replaceChildren();wires.replaceChildren();frames.replaceChildren()
     empty.hidden=true
@@ -527,6 +551,7 @@ function createProjectView({el,icon,E,mapStates,cardTags,dialog,createTitle,crea
     const node=tree.nodes.get(id)
     if(!node)return false
     drawing.finish()
+    peek=null
     const chain=tree.path(node)
     search.value='';active=false;timed=false
     for(const a of chain.slice(0,-1)){shut.delete(a.id);open.add(a.id)}
@@ -541,6 +566,7 @@ function createProjectView({el,icon,E,mapStates,cardTags,dialog,createTitle,crea
     return true
   }
   function reset(how='auto'){
+    peek=null
     teams.clear()
     open.clear();shut.clear();search.value=''
     level=how;render(true)
@@ -550,6 +576,7 @@ function createProjectView({el,icon,E,mapStates,cardTags,dialog,createTitle,crea
     reset()
   }
   function back(){
+    if(peek){showBranches(peek.id,'back');return}
     if(search.value.trim()){search.value='';render(true);return}
     if(teams.picking){teams.clear();return}
     if(full){setFull(false);return}
@@ -558,9 +585,34 @@ function createProjectView({el,icon,E,mapStates,cardTags,dialog,createTitle,crea
   function fold(id){
     const b=plan.visible.get(id)
     if(!b)return
+    if(b.peek){showBranches(id,'back');return}
+    peek=null
     if(b.expanded){shut.add(id);open.delete(id)}
     else {open.add(id);shut.delete(id)}
     render(false,id)
+    frameBranch(id)
+    speech((plan.visible.get(id)?.expanded?'已展开':'已收起')+b.n.label)
+  }
+  function showBranches(id,kind){
+    if(!plan?.visible.has(id))return
+    teams.clear()
+    const previous=peek
+    if(kind==='back'){
+      peek=null
+      if(previous){
+        ;({offsetX,offsetY,zoom,autoFit}=previous.view)
+        render()
+        boxes.querySelector(`[data-card="${id}"] [data-descendants="${previous.kind}"]`)?.focus({preventScroll:true})
+      }
+      speech('已恢复原来的分支显示')
+      return
+    }
+    peek={id,kind,view:previous?.view||{offsetX,offsetY,zoom,autoFit}}
+    render(false,id)
+    frameBranch(id)
+    speech('已展开'+tree.nodes.get(id).label+'下级'+(kind==='running'?'工作中':'未读')+'的分支')
+  }
+  function frameBranch(id){
     const n=plan.visible.get(id)
     if(n?.expanded&&n.below.length&&plan.vertical){
       const first=n.below[0],bottom=offsetY+(first.y+first.h/2)*zoom
@@ -575,7 +627,6 @@ function createProjectView({el,icon,E,mapStates,cardTags,dialog,createTitle,crea
       const h=stage.clientHeight
       pan(dx,clamp(y,Math.min(h*.4,115),Math.max(h*.6,h-115))-y)
     }
-    speech((n?.expanded?'已展开':'已收起')+b.n.label)
   }
   function visit(id){
     const n=tree.nodes.get(id)
@@ -595,6 +646,7 @@ function createProjectView({el,icon,E,mapStates,cardTags,dialog,createTitle,crea
     dialog('怎样使用总览',`<h3>右键打开菜单</h3>
       <p>右键点卡片，或点卡片上的「⋯」，可查看详情、标记、编辑标签或新建分支。不同卡片会显示各自可用的操作。右键点空白处，或点左上角「画布操作」，可以切换显示模式、展开分支、定位或整理画布。</p>
       <p>按 Tab 选中卡片后按 Shift + F10 打开菜单，方向键选择，回车执行，Esc 收起。</p>
+      <p>收起项目后，蓝色和绿色数字分别表示下级工作中和未读的工作区数。点数字只展开相应分支，再点收起或按 Esc 返回，不会清除未读。</p>
       <h3>把几项放进同一个框</h3>
       <p>把项目、工作区、Bot 或对话卡片拖到另一张卡片上，看到「松手成组」就松开。拖进已有框可直接加入，按住 Option 可避免加入其他分组。</p>
       <p>单击分区标题折叠，再点一次展开。折叠后显示组名、成员数和工作状态，蓝色波形表示工作中，绿色对勾表示已完成未读。拖动标题仍能移动整个分区，也可把新成员拖到折叠的标题上。</p>
@@ -637,11 +689,11 @@ function createProjectView({el,icon,E,mapStates,cardTags,dialog,createTitle,crea
     }
   }
   const actions={
-    arrange,timed:()=>{timed=!timed;render(true)},
+    arrange,timed:()=>{peek=null;timed=!timed;render(true)},
     home,info:help,overview:()=>reset(),projects:()=>reset('projects'),
     expand:()=>reset('all'),fit:()=>adjust(true),center,
     in:()=>scale(zoom*1.2),out:()=>scale(zoom/1.2),
-    active:()=>{active=!active;render(true)},full:()=>setFull(!full),
+    active:()=>{peek=null;active=!active;render(true)},full:()=>setFull(!full),
     next:()=>$('.pc-next').click(),refresh:()=>$('#pc-refresh').click()
   }
   function changeScope(next){
@@ -726,7 +778,8 @@ function createProjectView({el,icon,E,mapStates,cardTags,dialog,createTitle,crea
     const b=ev.target.closest('button')
     if(!b||!model||b.disabled)return
     const v=b.dataset
-    if(v.display)changeScope(v.display)
+    if(v.descendants)showBranches(b.closest('[data-card]').dataset.card,v.descendants)
+    else if(v.display)changeScope(v.display)
     else if(v.pc&&Object.hasOwn(actions,v.pc))actions[v.pc]()
     else if(v.visit){
       if(!model.mask&&!drawing.active&&(ev.shiftKey||ev.metaKey||teams.picking))teams.pick(v.visit)
@@ -736,10 +789,10 @@ function createProjectView({el,icon,E,mapStates,cardTags,dialog,createTitle,crea
   })
   $('#pc-mode').onchange=e=>{personal=e.target.value==='me';update(model,stale)}
   $('#pc-span').onchange=e=>{span=+e.target.value;update(model,stale)}
-  search.oninput=()=>{shut.clear();open.clear();render(true)}
+  search.oninput=()=>{peek=null;shut.clear();open.clear();render(true)}
   search.onkeydown=e=>{
     if(e.isComposing)return
-    if(e.key==='Escape'){e.preventDefault();search.value='';render(true);search.blur()}
+    if(e.key==='Escape'){e.preventDefault();peek=null;search.value='';render(true);search.blur()}
     if(e.key==='Enter'){e.preventDefault();(boxes.querySelector('.pc-match .pc-main')||frames.querySelector('.team-collapsed .team-grip'))?.focus({preventScroll:true})}
   }
   function point(ev){

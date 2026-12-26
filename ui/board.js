@@ -794,7 +794,7 @@ async function bookmark(id,op){
 function markDialog(){
  if(mask||!input.desk?.available)return
  dialog('标记工作区和 Bot',`<div class="mark-head"><div class="mark-tabs" role="group" aria-label="标记类型"><button data-pick="space" aria-pressed="true">工作区</button><button data-pick="bot" aria-pressed="false">Bot</button></div><button data-do="close" class="btn primary">完成</button></div>
- <label class="pc-search mark-search">${icon('find')}<input id="mark-search" type="search" autocomplete="off" placeholder="搜索名称或标签" aria-label="搜索名称或标签" maxlength="90"></label>
+ <label class="pc-search mark-search">${icon('find')}<input id="mark-search" type="search" autocomplete="off" placeholder="搜索项目、名称或标签" aria-label="搜索项目、名称或标签" maxlength="90"></label>
  <div id="mark-status" role="status"></div><div id="mark-list"></div>`,false,'marks')
  let kind='space'
  const field=$('#mark-search'),list=$('#mark-list')
@@ -804,12 +804,12 @@ function markDialog(){
   $('#modalNotice').textContent=''
   const tree=ProjectTree.build(d,7,true,{bots:true})
   const query=B.clean(field.value)
-  const matches=tree.matcher(query)
+  const matches=OverviewData.bookmarkMatch(tree,query)
   const hits=[...tree.nodes.values()].filter(n=>n.kind===kind&&(!matches||matches(n)))
   list.innerHTML=hits.map(n=>{
    const on=input.desk.pins.includes(n.id)
    const sub=n.kind==='space'?tree.path(n).slice(0,-1).map(x=>x.label).join(' / '):''
-   return `<button data-mark="${n.id}" aria-pressed="${on}" title="${E(n.label)}">${icon(n.icon)}<span>${E(n.label)}${sub?' <small>'+E(sub)+'</small>':''}${mapStates(n)}</span><em></em>${icon('bookmark')}</button>`
+   return `<button data-mark="${n.id}" aria-pressed="${on}" title="${E(sub?n.label+' · '+sub:n.label)}">${icon(n.icon)}<span>${E(n.label)}${sub?' <small>'+E(sub)+'</small>':''}${mapStates(n)}</span><em></em>${icon('bookmark')}</button>`
   }).join('')||'<p>没有找到匹配的条目</p>'
   syncMarks()
  }

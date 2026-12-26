@@ -121,11 +121,18 @@
   let board=null
   const atBoard=()=>board&&!$('dashHost').hidden
   let startBoard=editor||sidebar
+  let pageLeft=false
   function shortcutState(capture=false){
-    if(!bridge||demo)return
-    const state={masked:view.mask,blocked:!!($('orgEditor').open||atBoard()&&board.hasDialog())}
+    if(!bridge||demo||pageLeft)return
+    const state={masked:view.mask,focused:!document.hidden&&document.hasFocus(),
+      blocked:!document.hidden&&!!($('orgEditor').open||atBoard()&&board.hasDialog())}
     if(capture&&registered&&!view.mask&&!state.blocked)state.position=atBoard()?board.position():{tab:view.mode}
     bridge.request('map.shortcutState',state).catch(()=>{})
+  }
+  function releaseShortcuts(){
+    if(!bridge||demo)return
+    pageLeft=true
+    bridge.request('map.shortcutState',{closed:true}).catch(()=>{})
   }
   function changeMask(value){
     view.mask=value
@@ -718,10 +725,15 @@
     if(view.status==='empty')view.status='all'
     paint()
   }
-  function queue(){
+  let statusDirty=false
+  function queue(urgent=false){
     dirty=true
+    if(urgent===true&&!statusDirty){
+      statusDirty=true
+      clearTimeout(debounce);debounce=null
+    }
     if(demo||loading||document.hidden||debounce)return
-    const wait=Math.max(550,4500-(Date.now()-(input?.at||0)))
+    const wait=Math.max(statusDirty?240:550,(statusDirty?800:4500)-(Date.now()-(input?.at||0)))
     debounce=setTimeout(()=>{
       debounce=null
       if(!document.hidden&&dirty)reload(false)
@@ -731,6 +743,8 @@
     if(loading)return
     loading=true
     dirty=false
+    const activity=statusDirty
+    statusDirty=false
     if(atBoard())board.loading(true)
     $('refresh').classList.add('busy')
     $('refresh').disabled=true
@@ -740,7 +754,7 @@
         if(!base){base=exampleMap();input=structuredClone(base)}
         if(force)toast('当前使用虚构数据，未连接真实工作区')
       }else{
-        const data=await request('snapshot',{force})
+        const data=await request('snapshot',{force,activity})
         if(!Array.isArray(data?.rows)||!Array.isArray(data?.bots)||!Array.isArray(data?.projects))throw new Error()
         if(!input||input.at<data.at||input.at===data.at&&(input.desk?.rev||0)<=(data.desk?.rev||0))input=data
         if(startBoard&&entry){
@@ -855,20 +869,28 @@
   }).observe(canvas.parentElement)
   if(!demo&&bridge){
     for(const name of ['workspace.created','workspace.changed','workspace.removed','agent.status.changed']){
-      try{window.orca.on(name,queue)}catch{}
+      try{window.orca.on(name,()=>queue(true))}catch{}
     }
-    try{bridge.on('map.changed',queue)}catch{}
+    try{bridge.on('map.changed',()=>queue(true))}catch{}
     try{bridge.on('map.beforeNext',()=>{
       if(!document.hidden&&document.hasFocus())shortcutState(true)
     })}catch{}
-    try{bridge.on('map.returned',()=>{if(!document.hidden)reload(true)})}catch{}
+    try{bridge.on('map.returned',()=>queue(true))}catch{}
     if(sidebar)entry=bridge.request('map.entry',{},{timeoutMs:5000}).catch(()=>null)
     if(editor){
       entry=registerMap()
       window.addEventListener('pointerdown',registerMap,{capture:true,once:true})
     }
     window.orca.document?.session().catch(()=>{})
-    document.addEventListener('visibilitychange',()=>{if(!document.hidden){registerMap();queue()}})
+    window.addEventListener('pagehide',releaseShortcuts)
+    window.addEventListener('pageshow',()=>{pageLeft=false;shortcutState()})
+    window.addEventListener('blur',()=>shortcutState())
+    document.addEventListener('visibilitychange',()=>{
+      // A minimized window is still open. Keep its privacy protection until
+      // the user unmasks it or the frame is actually closed.
+      if(!document.hidden){registerMap();queue()}
+      shortcutState()
+    })
     window.addEventListener('focus',()=>{registerMap();shortcutState();if(!input||input.desk?.pins?.length||Date.now()-input.at>15000)queue()})
     if(document.hasFocus())shortcutState()
   }

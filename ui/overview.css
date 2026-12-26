@@ -346,6 +346,10 @@
 .flat-visit .map-states>span{font-size:12px;line-height:19px}
 .flat-visit .ov-icon{color:var(--c);flex:none}
 .flat-visit small{font-size:10px;font-weight:600;color:var(--ov-muted)}
+.flat-visit .flat-project{font-size:11.5px;font-weight:450;line-height:1.35;overflow-wrap:anywhere;white-space:pre-wrap}
+.ov-inherited:not([hidden]){display:flex;align-items:center;gap:8px;justify-content:space-between;background:var(--surface);color:var(--new-ink);font-size:12px;line-height:1.4;padding:5px 12px;border-bottom:1px solid var(--ov-line)}
+.ov-inherited button{flex:none;font:inherit;font-weight:600;color:inherit;border-radius:6px;padding:4px 9px;background:color-mix(in srgb,currentColor 10%,transparent)}
+.ov-inherited button:hover{background:color-mix(in srgb,currentColor 18%,transparent)}
 .flat-card .flat-read{color:var(--new-ink)}
 .flat-read svg{width:18px;height:18px;stroke-width:2.4}
 .flat-card .flat-pin{color:var(--ov-brand)}

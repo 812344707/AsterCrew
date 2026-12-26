@@ -6,7 +6,7 @@ function createDeskView({el,icon,E,mapStates,cardTags,dialog,branchButton,create
   const arrow=(cmd,ico,label)=>`<button class="pc-action" data-ov="${cmd}" aria-label="${label}" title="${label}">${icon(ico)}</button>`
   el.innerHTML=`
     <div class="pc-toolbar ov-tools">
-      <label class="pc-search">${icon('find')}<input id="ov-find" type="search" aria-label="搜索标记的工作区和 Bot" placeholder="搜索项目或工作区分支" maxlength="90" autocomplete="off" spellcheck="false"></label>
+      <label class="pc-search">${icon('find')}<input id="ov-find" type="search" aria-label="搜索项目、工作区或 Bot" placeholder="搜索项目或工作区分支" maxlength="90" autocomplete="off" spellcheck="false"></label>
       <div class="ov-group ov-density" role="group" aria-label="工作区显示模式">
         <button data-ov="compact" aria-pressed="false" title="仅列出直接标记的工作区和 Bot">精简</button>
         <button data-ov="hierarchy" aria-pressed="true" title="同时显示上级路径和下级工作区">层级</button>
@@ -24,6 +24,10 @@ function createDeskView({el,icon,E,mapStates,cardTags,dialog,branchButton,create
       <button class="pc-action" id="ov-refresh" data-do="step" aria-label="刷新本机数据" title="刷新本机数据">${icon('refresh')}</button>
     </div>
     <div id="ov-warning" role="status" hidden></div>
+    <div class="ov-inherited" hidden>
+      <span role="status"></span>
+      <button data-ov="branches" title="切换到层级并查看所有跟进的未读条目">查看分支</button>
+    </div>
     <div class="ov-header"><div id="ov-heads"></div></div>
     <div class="ov-viewport">
       <div id="ov-scroll" tabindex="0" role="region" aria-label="项目总览，从左向右逐级展开">
@@ -62,6 +66,7 @@ function createDeskView({el,icon,E,mapStates,cardTags,dialog,branchButton,create
   let model,tree,plan,stale=false,compact,ids=[],span=7,personal=true,live=null
   let scrollFrame=0,lastSize='',oldX=0,oldY=0
   let preview='',filter='',pinned=new Set(),unread=new Set(),changing=false
+  let duplicates=new Map(),inherited=0
   const styled=watchMapStyles(el.getRootNode(),()=>{if(tree)render()})
   // A newly mounted panel may change width again after its first paint.
   // Keep the row steady across those layout passes, only until the user moves.
@@ -143,18 +148,20 @@ function createDeskView({el,icon,E,mapStates,cardTags,dialog,branchButton,create
   }
   function tile(n){
     const bot=n.kind==='bot',name=E(n.label)
+    const sub=compact&&duplicates.get(n.id)
+    const identity=sub?name+' · '+E(sub):name
     const state=(n.running?'，工作中':'')+(n.unread?'，已完成未读':'')
-    const signal=n.unread?`<button class="flat-read" data-ov-read="${n.id}" title="确认这个条目的所有未读完成提醒" aria-label="全部标为已读，${name}" ${model.mask?'disabled':''}>${icon('checked')}</button>`:''
+    const signal=n.unread?`<button class="flat-read" data-ov-read="${n.id}" title="确认这个条目的所有未读完成提醒" aria-label="全部标为已读，${identity}" ${model.mask?'disabled':''}>${icon('checked')}</button>`:''
     const label=bot?'Bot':'工作区'
     return `<div class="ov-node flat-card ov-${n.kind}${n.running?' map-working':''}${n.unread?' map-unread':''}" style="--c:${n.color}" data-ov-id="${n.id}">
-      <button class="flat-visit" data-ov-visit="${n.id}" aria-label="${label}，${name}${state}" title="${name} · ${label}${state}" ${model.mask?'disabled':''}>
+      <button class="flat-visit" data-ov-visit="${n.id}" aria-label="${label}，${identity}${state}" title="${identity} · ${label}${state}" ${model.mask?'disabled':''}>
         <i class="ov-icon">${icon(n.icon)}${n.running?'<i class="ov-running" aria-hidden="true"></i>':''}</i>
         <span class="flat-copy"><span class="flat-title"><strong>${name}</strong>${bot?'<small>Bot</small>':''}${timerMark(n.timer)}</span>
-          ${mapStates(n)}</span>
+          ${sub?'<small class="flat-project" dir="auto">'+E(sub)+'</small>':''}${mapStates(n)}</span>
       </button>
       ${cardTags(n,search.value)}${signal}${model.mask?'':`<div class="flat-actions">${branchButton(n)}
-        <button data-ov-inspect="${n.id}" title="查看详情" aria-label="查看详情，${name}">${icon('dot')}</button></div>
-        <button class="flat-pin" data-ov-pin="${n.id}" aria-pressed="true" title="取消标记" aria-label="取消标记，${name}">${icon('bookmark')}</button>`}
+        <button data-ov-inspect="${n.id}" title="查看详情" aria-label="查看详情，${identity}">${icon('dot')}</button></div>
+        <button class="flat-pin" data-ov-pin="${n.id}" aria-pressed="true" title="取消标记" aria-label="取消标记，${identity}">${icon('bookmark')}</button>`}
     </div>`
   }
   function wire(e){
@@ -178,7 +185,10 @@ function createDeskView({el,icon,E,mapStates,cardTags,dialog,branchButton,create
     for(const [cmd,on] of [['deskAll',!filter],['unread',filter==='new'],['working',filter==='running']])
       button(cmd).setAttribute('aria-pressed',String(on))
     scroll.setAttribute('aria-label',compact?'精简，仅直接标记的工作区与 Bot':'层级，已标记的工作区分支与 Bot')
-    search.placeholder=compact?'搜索工作区或 Bot':'搜索项目、工作区或 Bot'
+    search.placeholder='搜索项目、工作区或 Bot'
+    const bar=$('.ov-inherited')
+    bar.hidden=!compact||!inherited
+    bar.querySelector('span').textContent=bar.hidden?'':'另有 '+inherited+' 个分支未读'
     const warnings=[]
     if(stale)warnings.push('刷新失败，显示上次成功读取的内容')
     if(!compact&&!tree.ok)warnings.push('未取得本机频次')
@@ -235,7 +245,8 @@ function createDeskView({el,icon,E,mapStates,cardTags,dialog,branchButton,create
   function blank(){
     if(model.s.desk?.available===false)return icon('alert')+'<b>无法读取工作区标记</b><button data-do="step">重新读取</button>'
     if(search.value.trim()||filter){
-      const text=search.value.trim()?'没有匹配的标记':filter==='new'?'没有已完成未读的条目':'当前没有运行中的条目'
+      const text=search.value.trim()?'没有匹配的标记':filter==='new'?
+        (compact&&inherited?'直接标记的条目暂无未读':'没有已完成未读的条目'):'当前没有运行中的条目'
       return icon('find')+'<b>'+text+'</b><button data-ov="home">清除筛选</button>'
     }
     return icon('bookmark')+'<b>标记常用的工作区和 Bot</b><p>'+
@@ -341,6 +352,8 @@ function createDeskView({el,icon,E,mapStates,cardTags,dialog,branchButton,create
     unread=new Set(data.s.desk?.unread||[])
     if(compact===undefined)compact=preferences().compact
     tree=ProjectTree.build(model,span,personal,{bots:true})
+    duplicates=OverviewData.duplicateLabels(tree,pinned)
+    inherited=OverviewData.inheritedUnread(tree,pinned)
     const saved=model.s.projectOrder?.ids||[]
     ids=OverviewData.ordered(tree,[...saved,...ids]).filter(n=>n.kind==='project').map(n=>n.id)
     controls();render()
@@ -431,11 +444,14 @@ function createDeskView({el,icon,E,mapStates,cardTags,dialog,branchButton,create
     dialog(types[n.kind],`<h3>${E(n.label)}</h3><p>当前没有可显示的下级工作区。</p>`)
   }
   function home(){search.value='';filter='';clearFolds();controls();render({reset:true})}
-  function mode(next){
+  function mode(next,showUnread=false){
     if(compact===next)return
     compact=next;preview='';oldX=oldY=0
     saveLayout({op:'desk',mode:compact?'compact':'hierarchy'})
-    home()
+    if(showUnread){
+      search.value='';focusMode('new')
+      button('unread').focus({preventScroll:true})
+    }else home()
   }
   function back(){
     if(search.value){search.value='';search.blur();clearFolds();render({reset:true});return}
@@ -444,19 +460,20 @@ function createDeskView({el,icon,E,mapStates,cardTags,dialog,branchButton,create
   function leave(){releaseAnchor();preview='';highlight(null)}
   function clear(){
     leave()
-    pinned.clear();unread.clear();filter=''
+    pinned.clear();unread.clear();duplicates.clear();inherited=0;filter=''
     tree=model=plan=null
     oldX=oldY=0;lastSize='';search.value='';clearFolds()
     for(const group of [cards,lines,bands,heads,empty,flat])group.replaceChildren()
   }
   function help(){
     dialog('怎样使用工作区',`<h3>精简</h3><p>只列出直接标记的工作区与 Bot。点「＋标记」切到 Bot，点名称或书签即可加入。看到「已选」后点「完成」，列表会定位到刚加入的 Bot。搜索或筛选挡住它时会显示全部。再次点书签取消标记。侧栏和大图分开记住显示模式。</p>
+    <p>同名工作区下方会标明项目，也可以用项目名搜索。「另有分支未读」指通过上级跟进、未单独标记的工作区，点「查看分支」进入层级的未读列表。</p>
     <h3>层级</h3><p>标记项目或工作区后，可以看到它的上级路径和下级分支。仅用于定位的上级不会触发提醒。独立标记的 Bot 列在下方。</p>
     <h3>状态与跳转</h3><p>蓝色「工作中」表示当前有任务在运行，绿色「已完成未读」表示仍有未确认的完成提醒。两种标签可以同时出现。筛选数字按工作区和 Bot 计数，同一条目可以同时出现在两项筛选中。点 #标签 可以筛选同一标签，再点一次取消。点名字打开工作区或 Bot 主对话，点对勾将这一项的提醒标为已读。</p>
     <p>从右侧点 Bot 打开聊天时，地图会在右侧恢复一次。滚动列表或切换面板后可以继续自由浏览。</p>
     <p>⌥F2 打开下一条未读 Bot 对话或定位到所属工作区。普通工作区会保留未读提醒。精简模式的「全部已读」只处理直接标记的条目。按 ⌥F1 或 ⇧⌘M 返回地图。</p>`,true)
   }
-  const actions={home,compact:()=>mode(true),hierarchy:()=>mode(false),mark:markDialog,help,
+  const actions={home,compact:()=>mode(true),hierarchy:()=>mode(false),branches:()=>mode(false,true),mark:markDialog,help,
     working:()=>focusMode('running'),unread:()=>focusMode('new'),deskAll:()=>focusMode(''),readAll:()=>change(compact?'readPinned':'readAll'),
     left:()=>{scroll.scrollLeft-=plan.cardWidth+plan.gap},
     right:()=>{scroll.scrollLeft+=plan.cardWidth+plan.gap}}

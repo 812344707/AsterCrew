@@ -37,12 +37,33 @@ export function slimWorkspace(w) {
   }
 }
 
+// A status change need not read the complete history of every Bot. Never
+// publish a partial live inventory as a complete one.
+export async function liveInventory(run){
+  const [inv,result]=await Promise.all([listSpaces(run),run(['agent','list'])])
+  if(inv?.truncated||result?.truncated)throw Error('partial')
+  return {inv,agents:from(result,'agents').filter(isLocal).map(slimAgent),
+    spaces:from(inv,'worktrees').filter(isLocal).map(slimWorkspace)}
+}
+
+export function sameMembership(a,b){
+  if(!a||a.spaces.length!==b.spaces.length||a.agents.length!==b.agents.length)return false
+  const membersMatch=(before,after,fields)=>{
+    const identity=x=>JSON.stringify(fields.map(k=>x[k]))
+    const ids=new Set(before.map(identity))
+    return ids.size===before.length&&after.every(x=>ids.delete(identity(x)))
+  }
+  return membersMatch(a.spaces,b.spaces,['wid','instance','home','owner','botName','origin','repoId'])&&
+    membersMatch(a.agents,b.agents,['wid','session','pane','kind'])
+}
+
 // Discard prompt/reply fields at the edge. No transcripts, files or provider histories.
 export function collector(run) {
   const dispatchCache = new Map()
   return async function collect() {
     const warnings = new Set()
-    let spacesTruncated=false
+    let spacesTruncated=false,botsIncomplete=false
+    function botWarning(warning){botsIncomplete=true;warnings.add(warning)}
     const partial = async (source, read, fallback) => {
       try { return await read() }
       catch { warnings.add(source); return fallback }
@@ -50,8 +71,8 @@ export function collector(run) {
     const [bots,agents,spaces,workers] = await Promise.all([
       partial('Bot 名单不可用', async () => {
         const r = await listBots(run)
-        if (r.truncated) warnings.add('Bot 清单未完整返回')
-        if (r.unreachable?.length) warnings.add('部分 Bot 当前不可达')
+        if (r.truncated||r.nextCursor) botWarning('Bot 清单未完整返回')
+        if (r.unreachable?.length) botWarning('部分 Bot 当前不可达')
         return from(r,'bots').map(({id,name,agent,paused})=>({id,name,agent,paused}))
       }, null),
       partial('会话状态不可用', async () => {
@@ -75,19 +96,23 @@ export function collector(run) {
     ])
     if (!bots && !agents && !spaces) throw new Error('runtime_unavailable')
 
+    if(!bots)botsIncomplete=true
+    const counts=new Map()
+    for(const b of bots||[])counts.set(b.name,(counts.get(b.name)||0)+1)
     const entries = await pool(bots || [],3,async bot => {
-      if (!allowedBot(bot) || bots.filter(x=>x.name===bot.name).length !== 1) {
-        warnings.add('存在同名或不可定位的 Bot，已跳过其对话')
+      if (!allowedBot(bot) || counts.get(bot.name)!==1) {
+        botWarning('存在同名或不可定位的 Bot，已跳过其对话')
         return {...bot,chats:[],items:[]}
       }
       const chats = await partial('部分 Bot 对话查询失败', async () => {
         const r = await openChats(run,bot.name)
-        if (r.bot && r.bot !== bot.name) throw new Error()
-        if (r.truncated) warnings.add('部分 Bot 对话未完整返回')
+        if ((r.bot && r.bot !== bot.name)||(r.botId&&r.botId!==bot.id)) throw new Error()
+        if (r.truncated||r.nextCursor) botWarning('部分 Bot 对话未完整返回')
         return from(r,'chats').filter(c=>c.id && !c.closed).map(c=>({
           id:c.id, session:sid(c.id), title:c.title, home:c.home, updated:c.lastActivityAt
         }))
-      }, [])
+      }, null)
+      if(!chats)botsIncomplete=true
       const items = await partial('部分待办未能核对', async () => {
         const r = await run(['bot','item','list','--bot',bot.name,'--limit','100'])
         if (r.botId && r.botId !== bot.id) throw new Error()
@@ -97,7 +122,7 @@ export function collector(run) {
           updated:i.updatedAt, snooze:i.snoozedUntil
         }))
       }, [])
-      return {...bot,chats,items}
+      return {...bot,chats:chats||[],items}
     })
     const titles = new Map()
     const runs = [...new Set(workers.filter(w=>!dispatchCache.has(w.id+'/'+w.state)).map(w=>w.run).filter(Boolean))]
@@ -122,6 +147,6 @@ export function collector(run) {
       },null)
     })
     if (dispatchCache.size>300) dispatchCache.clear()
-    return {bots:entries,spacesTruncated,agents:agents || [],spaces:spaces || [],relations:relations.filter(Boolean),warnings:[...warnings]}
+    return {bots:entries,botsIncomplete,spacesTruncated,agents:agents || [],spaces:spaces || [],relations:relations.filter(Boolean),warnings:[...warnings]}
   }
 }

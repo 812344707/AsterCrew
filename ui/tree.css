@@ -275,6 +275,22 @@ button.pc-active:hover{color:var(--brand-ink)}
 .pc-node:is(.map-working,.map-unread):has(>.card-tags) .pc-main{padding-bottom:55px}
 .pc-node>.card-tags{position:absolute;bottom:6px;left:14px;right:14px}
 .pc-node:is(.map-working,.map-unread)>.card-tags{bottom:29px}
+.pc-project.pc-node:has(>.pc-descendants) .pc-main{padding-bottom:32px}
+.pc-project.pc-node:has(>.pc-descendants):has(>.card-tags) .pc-main{padding-bottom:55px}
+.pc-project:has(>.pc-descendants)>.card-tags{bottom:29px}
+.pc-descendants{
+ display:flex;align-items:center;justify-content:center;gap:4px;
+ position:absolute;bottom:6px;left:9px;right:9px;font-size:11px;line-height:1;
+ white-space:nowrap;color:var(--muted);font-variant-numeric:tabular-nums
+}
+.pc-descendants>span{min-width:0;overflow:hidden}
+.pc-descendants button{
+ flex:none;min-height:21px;padding:2px 5px;line-height:1.3;font-size:11px;font-weight:600;
+ color:var(--brand-ink);background:color-mix(in srgb,currentColor 9%,var(--surface));border-radius:6px
+}
+.pc-descendants button[data-descendants=running]{color:var(--work-ink)}
+.pc-descendants button[data-descendants=unread]{color:var(--new-ink)}
+.pc-descendants button:is(:hover,:focus-visible){box-shadow:inset 0 0 0 1px currentColor}
 
 :is(.pc-scope,.mark-tabs) button{transition:none}
 #mark-list button[aria-pressed=true]{background:var(--pale)}
