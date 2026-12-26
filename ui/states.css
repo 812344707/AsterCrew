@@ -1,0 +1,13 @@
+/* Status is readable without hover, color perception or the map legend. */
+:root,:host{--work-ink:#1555b5;--work-bg:#155cbc;--new-ink:#00684f;--new-bg:#087456;--badge-ink:#fff}
+@media(prefers-color-scheme:dark){
+ :root,:host{--work-ink:#96c6ff;--work-bg:#91bcff;--new-ink:#65e1b8;--new-bg:#63dfb7;--badge-ink:#102034}
+}
+.map-states{display:flex;align-items:center;flex-wrap:wrap;gap:4px;min-width:0;line-height:1}
+.map-states>:is(.state-working,.state-unread){
+ display:inline-flex;flex:none;align-items:center;justify-content:center;
+ color:var(--badge-ink);white-space:nowrap;text-overflow:clip;font-size:11.5px;
+ font-weight:620;line-height:18px;border-radius:5px;padding:0 6px;letter-spacing:0
+}
+.state-working{background:var(--work-bg)}
+.state-unread{background:var(--new-bg)}

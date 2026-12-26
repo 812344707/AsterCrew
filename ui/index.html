@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AsterCrew · AI 星图</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="owners.css">
+<link rel="stylesheet" href="states.css">
+<link rel="preload" as="style" href="board.css">
+<link rel="preload" as="style" href="tree.css">
+<link rel="preload" as="style" href="drawing.css">
+<link rel="preload" as="style" href="teams.css">
+<link rel="preload" as="style" href="overview.css">
+<script src="example.js" defer></script>
+<script src="group.js" defer></script>
+<script src="layout.js" defer></script>
+<script src="owners.js" defer></script>
+<script src="board-data.js" defer></script>
+<script src="tree-data.js" defer></script>
+<script src="overview-data.js" defer></script>
+<script src="drawing-data.js" defer></script>
+<script src="drawing-group.js" defer></script>
+<script src="drawing-store.js" defer></script>
+<script src="drawing-view.js" defer></script>
+<script src="drawing.js" defer></script>
+<script src="map-menu.js" defer></script>
+<script src="teams-data.js" defer></script>
+<script src="teams.js" defer></script>
+<script src="tree.js" defer></script>
+<script src="overview.js" defer></script>
+<script src="board.js" defer></script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<header>
+  <div class="headline">
+    <div class="brand"><svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="asbg28" x1=".1" y1=".04" x2=".9" y2="1"><stop stop-color="#8174FF"/><stop offset=".57" stop-color="#4942D9"/><stop offset="1" stop-color="#212181"/></linearGradient></defs><rect width="100" height="100" rx="24" fill="url(#asbg28)"/><path d="M21 74 49 22 79 74 49 59Z" fill="none" stroke="#fff" stroke-width="5.25" stroke-linejoin="round"/><path d="M49 35V59" stroke="#c8c7ff" stroke-width="4" stroke-linecap="round"/><circle cx="21" cy="74" r="8.25" fill="#fff"/><circle cx="79" cy="74" r="8.25" fill="#65ffe0"/><circle cx="49" cy="59" r="5.5" fill="#fff"/><path d="M49 6C51 19 53 21 66 23 53 25 51 27 49 40 47 27 45 25 32 23 45 21 47 19 49 6Z" fill="white" stroke="#695bed" stroke-width="1.4" stroke-linejoin="round"/></svg><h1>AsterCrew</h1><span id="tag">连接中</span><button id="openDash" hidden title="打开智能看板">智能看板</button></div>
+    <nav aria-label="视角">
+      <button data-mode="owners">从属关系</button><button data-mode="bots">Bot</button><button data-mode="projects">项目</button><button data-mode="branches">对话分支</button><button data-mode="spaces">工作区树</button>
+    </nav>
+    <div class="actions">
+      <button id="privacy" title="隐去名称" aria-label="隐去名称"></button>
+      <button id="layout" title="切换地图与树形视图" aria-label="切换地图与树形视图"></button>
+      <button id="refresh" title="刷新本机数据" aria-label="刷新本机数据"></button>
+      <button id="help" title="使用说明" aria-label="使用说明"></button>
+    </div>
+  </div>
+  <div class="filters"><div id="states" aria-label="按状态筛选"></div>
+    <div class="search"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input id="query" type="search" placeholder="搜索项目、Bot、标签或对话" aria-label="搜索项目、Bot、标签或对话" maxlength="100" autocomplete="off"><span>/</span></div>
+  </div>
+  <div id="organizeBar" hidden>
+    <button id="organize" aria-label="管理标签与归属">标签与归属</button>
+    <div id="tagList" aria-label="按标签筛选"></div>
+  </div>
+  <div id="notice" role="status" hidden></div>
+</header>
+<main>
+  <div id="owners" hidden aria-label="项目与 Bot 的从属关系"></div>
+  <div id="canvas" tabindex="0" aria-label="关系图，可拖动平移。加减号缩放，零键适应画布"><div id="paper"></div></div>
+  <div id="outline" hidden></div>
+  <div id="empty" hidden></div>
+  <div id="crumb" hidden></div>
+  <div id="controls" hidden>
+    <button id="minus" title="缩小" aria-label="缩小">−</button>
+    <button id="percent" title="还原到 100%"></button>
+    <button id="plus" title="放大" aria-label="放大">+</button>
+    <button id="fit" title="适应画布 (0)" aria-label="适应画布"></button>
+  </div>
+  <aside id="details" hidden aria-label="节点详情"></aside>
+  <div id="toast" role="status" hidden></div>
+</main>
+<footer><span id="totals"></span><span id="sync"></span></footer>
+<dialog id="orgEditor" class="editor" aria-label="标签与归属"></dialog>
+<div id="dashHost" hidden></div>
+<template id="dashTemplate"><link rel="stylesheet" href="states.css"><link rel="stylesheet" href="board.css"><link rel="stylesheet" href="tree.css"><link rel="stylesheet" href="overview.css"><link rel="stylesheet" href="drawing.css"><link rel="stylesheet" href="teams.css">
+<header class="bar">
+ <div class="wrap">
+  <button class="logo flat" data-do="home" aria-label="返回团队总览">
+   <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="asbg32" x1=".1" y1=".04" x2=".9" y2="1"><stop stop-color="#8174FF"/><stop offset=".57" stop-color="#4942D9"/><stop offset="1" stop-color="#212181"/></linearGradient></defs><rect width="100" height="100" rx="24" fill="url(#asbg32)"/><path d="M21 74 49 22 79 74 49 59Z" fill="none" stroke="#fff" stroke-width="5.25" stroke-linejoin="round"/><path d="M49 35V59" stroke="#c8c7ff" stroke-width="4" stroke-linecap="round"/><circle cx="21" cy="74" r="8.25" fill="#fff"/><circle cx="79" cy="74" r="8.25" fill="#65ffe0"/><circle cx="49" cy="59" r="5.5" fill="#fff"/><path d="M49 6C51 19 53 21 66 23 53 25 51 27 49 40 47 27 45 25 32 23 45 21 47 19 49 6Z" fill="white" stroke="#695bed" stroke-width="1.4" stroke-linejoin="round"/></svg>
+   <strong>AsterCrew</strong>
+  </button>
+  <span class="divider"></span><strong class="nav-title">智能看板</strong><span class="version" id="origin">本机</span>
+  <nav class="board-nav" aria-label="看板视图">
+    <button id="overviewTab" aria-pressed="true"><i data-icon="hierarchy"></i>总览</button>
+    <button id="deskTab" aria-pressed="false" title="查看标记的工作区与 Bot"><i data-icon="bookmark"></i>工作区<span class="desk-dot" role="img" aria-label="工作区有新完成提醒" hidden></span></button>
+    <button id="statusTab" aria-pressed="false"><i data-icon="activity"></i>运行状态</button>
+  </nav>
+  <div class="grow"></div>
+  <button class="btn map-button" data-do="mapPage" title="打开团队关系图" aria-label="切换到团队地图"><i data-icon="branches"></i><span>团队地图</span></button>
+  <button class="flat window-guide" data-do="windowHelp" title="独立窗口 · 让地图和聊天分开显示" aria-label="独立窗口" aria-haspopup="dialog"><i data-icon="windows"></i><span>独立窗口</span></button>
+  <button class="flat sq" data-do="privacy" aria-label="隐去名称" title="隐去名称" id="shield"><i data-icon="hide"></i></button>
+  <button class="flat shelf" data-do="shelf" aria-label="我的看板" title="我的看板"><i data-icon="folderHeart"></i><span>我的看板</span><small id="shelf-count" hidden></small></button>
+  <button data-do="help" class="flat sq" title="使用说明" aria-label="使用说明"><i data-icon="help"></i></button>
+ </div>
+</header>
+<main class="wrap">
+ <div id="overviewView" hidden></div>
+ <div id="projectView"></div>
+ <div id="statusView" hidden>
+ <div class="composer">
+  <form id="ask" role="search" autocomplete="off">
+   <i data-icon="stars" class="magic"></i>
+   <input aria-label="查询本机团队" maxlength="100" id="question" type="text" enterkeyhint="search" placeholder="查询本机数据，比如「哪些对话在等我确认？」" spellcheck="false">
+   <button type="button" class="sq flat" id="clear" data-do="clear" hidden aria-label="清空问题"><i data-icon="x"></i></button>
+   <button type="submit" class="btn primary run">生成看板<i data-icon="arrowUp"></i></button>
+  </form>
+  <div class="ideas" id="ideas"></div>
+  <div id="invalid" role="alert" hidden></div>
+ </div>
+ <div class="warning" id="warning" role="status" hidden></div><div class="scope-nav" id="scopes" aria-label="数据范围"></div>
+ <div class="row-heading">
+  <div class="title">
+    <button data-do="home" class="icon-btn" id="back" hidden aria-label="返回团队总览" title="返回团队总览"><i data-icon="back"></i></button>
+    <h1 id="title">团队总览</h1>
+    <span class="count" id="rollup"></span>
+  </div>
+  <div class="tools">
+   <button data-do="step" class="flat link" id="step" title="重新读取本机 Orca"></button>
+   <button data-do="save" class="btn" id="save"></button>
+  </div>
+ </div>
+ <div id="summary" class="summary" hidden></div>
+ <div id="metrics" class="metrics" aria-label="按状态筛选"></div>
+ <div id="other-states" class="legend" hidden></div>
+ <div class="panels">
+  <section id="visual" class="card">
+   <div class="panel-top">
+    <h2 id="graph-title">项目协作图</h2>
+    <div class="switch">
+     <button title="查看项目和机器人的关系" data-chart="map" aria-label="协作图"><i data-icon="branches"></i><span>协作图</span></button>
+     <button title="按项目比较各状态的对话数" data-chart="bars" aria-label="状态分布"><i data-icon="bars"></i><span>分布</span></button>
+    </div>
+   </div>
+   <div id="plot"></div>
+  </section>
+  <section class="card" id="spot">
+   <div class="panel-top"><h2 id="focus-title"></h2><button class="flat link small" id="more" data-do="more"></button></div>
+   <div id="spot-content"></div>
+   <div id="spot-extra"></div>
+  </section>
+ </div>
+ <section class="card" id="ledger">
+  <div class="panel-top">
+   <h2><span id="list-heading">对话明细</span> <small id="number"></small></h2>
+   <div class="filters">
+    <label><select id="pick-project" aria-label="筛选项目"></select><i data-icon="down"></i></label>
+    <label><select id="pick-bot" aria-label="筛选机器人"></select><i data-icon="down"></i></label>
+    <label><select id="pick-tag" aria-label="筛选标签"></select><i data-icon="down"></i></label>
+   </div>
+  </div>
+  <div id="table"></div>
+  <div id="pager"></div>
+ </section>
+ </div>
+ <footer><span>AsterCrew · 0.13.0 · 本机 Orca</span><button data-do="help" class="flat" id="engine">本地查询 · 使用说明</button></footer>
+ <div id="announcement" class="read" role="status" aria-live="polite"></div>
+</main>
+<dialog id="popup" aria-labelledby="pop-title">
+ <div class="dialog-head"><h2 id="pop-title"></h2><button class="flat sq" data-do="close" aria-label="关闭" title="关闭"><i data-icon="x"></i></button></div>
+ <div class="dialog-body" id="pop-body"></div>
+</dialog>
+<div class="toast" role="status" id="toast" hidden></div>
+</template>
+</body></html>

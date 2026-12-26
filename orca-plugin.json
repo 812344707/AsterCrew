@@ -1,0 +1,56 @@
+{
+  "manifestVersion": 2,
+  "id": "astercrew",
+  "name": "AsterCrew · AI 星图",
+  "version": "0.13.0",
+  "description": "Map projects, branches and bots on one canvas. 看清工作状态，一键跳到已完成的未读对话。中文界面，面向 macOS。",
+  "author": { "name": "812344707", "url": "https://github.com/812344707" },
+  "repository": "https://github.com/812344707/AsterCrew",
+  "homepage": "https://github.com/812344707/AsterCrew",
+  "license": "MIT",
+  "icon": "assets/icon.png",
+  "cover": { "path": "assets/cover.png", "alt": "AsterCrew · AI 星图展示项目、分支和 Bot 的关系，使用虚构数据" },
+  "screenshots": [
+    {"path": "assets/overview.png", "alt": "总览里的项目、工作区分支和两组 Bot（虚构数据）", "caption": "拖动卡片组成分区，点标题折叠或展开。", "theme": "light"},
+    {"path": "assets/desk.png", "alt": "工作区层级中的工作中与已完成未读标记（虚构数据）", "caption": "蓝色表示工作中，绿色表示已完成未读。", "theme": "dark"},
+    {"path": "assets/status.png", "alt": "运行状态中的项目协作图与最近更新（虚构数据）", "caption": "先看等我确认和最近更新，再回到原对话。", "theme": "dark"},
+    {"path": "assets/dark.png", "alt": "深色模式下的总览和已命名分区（虚构数据）", "caption": "三种总览模式各自记住位置和分组。", "theme": "dark"}
+  ],
+  "engines": { "orca": ">=1.4.321" },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.mjs",
+  "contributes": {
+    "commands": [
+      { "id": "returnToMap", "title": "返回 AsterCrew 星图", "when": "workspace" },
+      { "id": "nextUnread", "title": "下一条已完成未读对话", "when": "workspace" }
+    ],
+    "keybindings": [
+      { "command": "returnToMap", "key": "Alt+F1", "when": "workspace" },
+      { "command": "nextUnread", "key": "Alt+F2", "when": "workspace" },
+      { "command": "returnToMap", "key": "Mod+Shift+M", "when": "workspace" }
+    ],
+    "statusBarItems": [
+      { "id": "back", "text": "返回地图", "command": "returnToMap", "icon": "branch", "tooltip": "返回 AsterCrew 星图  ⌥F1 或 ⇧⌘M", "alignment": "left" },
+      { "id": "next", "text": "下一条未读", "command": "nextUnread", "icon": "check", "tooltip": "直达下一条已完成的未读对话  ⌥F2", "alignment": "left" }
+    ],
+    "panels": [
+      { "id": "map", "title": "AsterCrew · AI 星图", "icon": {
+        "viewBox": "0 0 24 24", "mode": "stroke",
+        "path": "M12 2a3 3 0 1 1 0 6 3 3 0 1 1 0-6 M5 15a3 3 0 1 1 0 6 3 3 0 1 1 0-6 M19 15a3 3 0 1 1 0 6 3 3 0 1 1 0-6 M10.5 7.6 6.5 15.4 M13.5 7.6 17.5 15.4 M8 18h8"
+      }, "entry": "ui/index.html", "ui": "html" }
+    ],
+    "customEditors": [
+      { "id": "canvas", "title": "AsterCrew · AI 星图", "extensions": [".aimap"], "entry": "ui/index.html", "frame": "isolated", "priority": "default", "contentKind": "text" }
+    ],
+    "newFiles": [
+      { "id": "atlas", "title": "AsterCrew · AI 星图", "extension": ".aimap", "template": "blank.aimap" }
+    ]
+  },
+  "capabilities": [
+    { "kind": "workspace:read" },
+    { "kind": "agent:read" },
+    { "kind": "workspace:write" },
+    { "kind": "storage:own" }
+  ]
+}
