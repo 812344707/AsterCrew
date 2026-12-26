@@ -1,8 +1,4 @@
-// The webview cannot supply a tab, a path or an activation request. Identify a
-// completed turn by joining the local worktree, agent and live tab inventories.
-import { createRequire } from 'node:module'
-import { homedir } from 'node:os'
-import { join } from 'node:path'
+// Build destinations from current local Orca inventories, never from webview input.
 import { setTimeout as pause } from 'node:timers/promises'
 import { isLocal, listSpaces, resolveWorkspace, sid, navigate } from './cli.mjs'
 import { slimAgent, slimWorkspace } from './collect.mjs'
@@ -13,35 +9,6 @@ const one=(list,match)=>{
   if(!Array.isArray(list))return
   const hits=list.filter(match)
   if(hits.length===1)return hits[0]
-}
-// The local Orca CLI has no agent-switch command. Use the tab operations from
-// its bundled client with the same explicit local-only settings as --environment local.
-// If this API is absent or changes, do not substitute a generic workspace jump.
-export function localTabs(){
-  const load=createRequire(import.meta.url)
-  for(const base of ['/Applications',join(homedir(),'Applications')]){
-    try{
-      const {RuntimeClient}=load(join(base,'Orca.app/Contents/Resources/app.asar.unpacked/out/cli/runtime/client.js'))
-      const client=new RuntimeClient(undefined,4500,null,null)
-      if(client.isRemote)continue
-      return {
-        async list(){return (await client.call('session.tabs.listAll',null)).result.snapshots},
-        async activate({wid,tabId}){
-          const response=await client.call('session.tabs.activate',{worktree:'id:'+wid,tabId,intent:'user',navigation:'host'})
-          return response.result
-        }
-      }
-    }catch{}
-  }
-  throw Error('tabs_unavailable')
-}
-
-function matchingTab(snapshots,t,active=false){
-  const s=one(snapshots,s=>s.worktree===t.wid)
-  if(!s||!Array.isArray(s.tabs))return false
-  const tab=one(s.tabs,a=>a.id===t.tabId||a.sessionId===t.session)
-  return !!tab&&tab.type==='agent-session'&&tab.id===t.tabId&&tab.sessionId===t.session&&
-    (!active||s.activeTabId===t.tabId&&tab.isActive===true)
 }
 function currentSpace(inv,t){
   if(inv?.truncated)return
@@ -77,61 +44,56 @@ export function targetFor(turn,{model,inv,local}){
   const session=route?.kind==='chat'?sid(route.chat):route?.session
   if(!session||!/^[-a-zA-Z0-9_.]{1,160}$/.test(session))return
   const a=one(local,a=>a.session===session)
-  if(!a||a.kind!=='chat'||a.state!=='done'||!a.pane||!a.wid)return
-  const target={...turn,...route,session,pane:a.pane,tabId:'agent-session:'+a.session}
+  if(!a||a.state!=='done'||!a.pane||!a.wid||a.kind!=='chat')return
+  const target={...turn,...route,session,pane:a.pane}
   if(route.kind==='chat'){
     const w=one(inv.worktrees,w=>isLocal(w)&&w.worktreeId===a.wid)
     if(!w)return
     Object.assign(target,{wid:a.wid,path:w.path,instance:w.worktreeInstanceId,home:!!w.botHome})
-  }else if(route.kind!=='workspace'||a.wid!==route.wid||keyOf('agent',a.wid,a.session,a.pane)!==turn.id)return
+  }else if(route.kind!=='workspace'||a.wid!==route.wid||
+    keyOf('agent',a.wid,a.session,a.pane)!==turn.id)return
   if(currentSpace(inv,target))return target
 }
 
-export function chooseUnread(turns,data,snapshots,visited=[]){
+export function chooseUnread(turns,data,visited=[]){
   const active=one(data.inv.worktrees,w=>w.isActive===true&&isLocal(w))
-  const candidates=turns.map(t=>targetFor(t,data)).filter(t=>t&&matchingTab(snapshots,t))
+  const candidates=turns.map(t=>targetFor(t,data)).filter(Boolean)
   const rank=t=>visited.indexOf(t.spaceId)
   const here=t=>Number(t.wid===active?.worktreeId)
-  const visible=t=>Number(here(t)&&matchingTab(snapshots,t,true))
-  // Prefer a different workspace, then the least recently served one.
-  // With only one workspace left, take the oldest unviewed conversation.
-  return candidates.sort((a,b)=>here(a)-here(b)||rank(a)-rank(b)||visible(a)-visible(b)||
+  // A workspace-only hop stays unread. Rotate even when no reminder was
+  // consumed, so a workspace with many chats cannot monopolize the shortcut.
+  return candidates.sort((a,b)=>here(a)-here(b)||rank(a)-rank(b)||
     a.at-b.at||a.id.localeCompare(b.id))[0]
 }
 
-async function selected(target,run,tabs,allowed,requireActiveTab){
+async function selected(target,run,allowed){
+  // The window may apply the focus request a little after the public command.
+  // Retry only reads. Never retry an open or switch automatically.
   for(const delay of [0,90,180,320,540]){
     if(delay)await pause(delay)
     if(!allowed())return false
-    const [inv,snapshots]=await Promise.all([listSpaces(run),tabs.list()])
+    const inv=await listSpaces(run)
     const w=currentSpace(inv,target)
-    if(!w||!matchingTab(snapshots,target))return false
-    if(w.isActive===true&&one(inv.worktrees,x=>x.isActive===true)===w&&
-      (!requireActiveTab||matchingTab(snapshots,target,true)))return allowed()
+    if(!w)return false
+    if(w.isActive===true&&one(inv.worktrees,x=>x.isActive===true)===w)return allowed()
   }
   return false
 }
-export async function enterUnread(target,run,tabs,{host,allowed=()=>true}){
-  // The desktop ignores background chat focus requests. Only switch after
-  // preflighting an exact live tab, then recheck the instance before focusing.
-  const inv=await listSpaces(run)
-  const w=currentSpace(inv,target)
-  if(!w||!allowed())return false
+export async function enterUnread(target,run,{host,allowed=()=>true}){
+  const valid=async()=>allowed()&&!!currentSpace(await listSpaces(run),target)&&allowed()
+  if(!(await valid()))return false
   if(target.kind==='chat'){
-    if(!matchingTab(await tabs.list(),target)||!allowed())return false
-    const opened=await navigate(target,host,run,allowed)
-    return opened.ok&&selected(target,run,tabs,allowed,true)
-  }
-  if(!w.isActive){
-    const [listed,snapshots]=await Promise.all([host.call('workspace.list',{}),tabs.list()])
-    if(listed?.truncated||!Array.isArray(listed?.workspaces)||!matchingTab(snapshots,target))return false
+    // navigate verifies the Bot and the open chat, and rechecks this turn
+    // immediately before requesting focus through 'bot chats open --focus'.
+    const result=await navigate(target,host,run,valid)
+    if(!result.ok||result.code!=='chat')return false
+  }else if(target.kind==='workspace'){
+    const listed=await host.call('workspace.list',{})
+    if(listed?.truncated||!Array.isArray(listed?.workspaces))return false
     const workspaceId=resolveWorkspace(target,listed.workspaces)
-    if(!workspaceId||!allowed())return false
-    const opened=await host.call('workspace.open',{workspaceId})
-    if(!opened?.opened||!await selected(target,run,tabs,allowed,false))return false
-  }else if(one(inv.worktrees,x=>x.isActive===true)!==w)return false
-  const activation=await tabs.activate(target)
-  if(activation?.worktree!==target.wid||!matchingTab([activation],target))return false
-  // The desktop renderer may confirm selection a little after the RPC returns.
-  return selected(target,run,tabs,allowed,true)
+    if(!workspaceId||!(await valid()))return false
+    if((await host.call('workspace.open',{workspaceId}))?.opened!==true)return false
+  }else return false
+  // A public workspace open never proves that a particular chat was selected.
+  return await selected(target,run,allowed)?target.kind:false
 }

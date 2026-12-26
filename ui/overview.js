@@ -49,7 +49,7 @@ function createDeskView({el,icon,E,mapStates,cardTags,dialog,branchButton,create
       <div class="grow"></div><button class="ov-hint" data-ov="help" title="运行和未读状态说明"></button>
       <span class="ov-return">
         <span title="在 Orca 工作区按 Option + F1 返回地图，也可按 ⇧⌘M"><kbd>⌥F1</kbd> 返回地图</span>
-        <button data-do="nextUnread" aria-keyshortcuts="Alt+F2" title="直接打开下一个工作区里已完成的未读对话"><kbd>⌥F2</kbd> 下一条未读</button>
+        <button data-do="nextUnread" aria-keyshortcuts="Alt+F2" title="定位有完成提醒的工作区或 Bot 对话"><kbd>⌥F2</kbd> 下一条未读</button>
       </span>
       <div class="ov-pages" hidden>${arrow('left','left','查看左侧分支')}${arrow('right','right','查看右侧分支')}</div>
     </div>`
@@ -454,7 +454,7 @@ function createDeskView({el,icon,E,mapStates,cardTags,dialog,branchButton,create
     <h3>层级</h3><p>标记项目或工作区后，可以看到它的上级路径和下级分支。仅用于定位的上级不会触发提醒。独立标记的 Bot 列在下方。</p>
     <h3>状态与跳转</h3><p>蓝色「工作中」表示当前有任务在运行，绿色「已完成未读」表示仍有未确认的完成提醒。两种标签可以同时出现。筛选数字按工作区和 Bot 计数，同一条目可以同时出现在两项筛选中。点 #标签 可以筛选同一标签，再点一次取消。点名字打开工作区或 Bot 主对话，点对勾将这一项的提醒标为已读。</p>
     <p>从右侧点 Bot 打开聊天时，地图会在右侧恢复一次。滚动列表或切换面板后可以继续自由浏览。</p>
-    <p>⌥F2 按完整跟进范围切到下一条未读。精简模式的「全部已读」只处理直接标记的条目。按 ⌥F1 或 ⇧⌘M 返回地图。</p>`,true)
+    <p>⌥F2 打开下一条未读 Bot 对话或定位到所属工作区。普通工作区会保留未读提醒。精简模式的「全部已读」只处理直接标记的条目。按 ⌥F1 或 ⇧⌘M 返回地图。</p>`,true)
   }
   const actions={home,compact:()=>mode(true),hierarchy:()=>mode(false),mark:markDialog,help,
     working:()=>focusMode('running'),unread:()=>focusMode('new'),deskAll:()=>focusMode(''),readAll:()=>change(compact?'readPinned':'readAll'),

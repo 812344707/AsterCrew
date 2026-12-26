@@ -53,7 +53,7 @@ function createProjectView({el,icon,E,mapStates,cardTags,dialog,createTitle,crea
         <button class="pc-menu-toggle" data-menu="canvas" aria-haspopup="menu" aria-controls="pc-menu" aria-expanded="false" title="画布操作，也可右键空白处">${icon('layers')}画布操作${icon('down')}</button>
       </div>
       <div class="pc-top-actions pc-float">
-        <button class="pc-next" data-do="nextUnread" aria-keyshortcuts="Alt+F2" title="⌥F2 直达下一条已完成未读对话" aria-label="下一条已完成未读对话">${icon('checked')}<span>下一条未读</span></button>
+        <button class="pc-next" data-do="nextUnread" aria-keyshortcuts="Alt+F2" title="⌥F2 定位有完成提醒的工作区或 Bot 对话" aria-label="下一条已完成未读对话">${icon('checked')}<span>下一条未读</span></button>
         ${action('full','expandFrame','进入专注画布')}
       </div>
       <button class="pc-legend pc-float" data-pc="info" title="查看线宽和归属说明">
@@ -614,7 +614,7 @@ function createProjectView({el,icon,E,mapStates,cardTags,dialog,createTitle,crea
       <p>工作区和 Bot 汇总各自对话在所选时段已送达的用户侧输入，默认只统计 Orca 标记的个人输入。「全部输入」还包括其他用户侧输入。助手回复、工具调用、失败请求和终端不参与统计。</p>
       <p>顶层项目和 Bot 卡片右侧的短线也表示输入频次。同一时段下，全图共用线宽比例。浅虚线表示这段时间未记录到输入，点线表示没有足够数据。系统连线的颜色区分分支，手画的标注不参与统计。以本机自然日计，含今天。</p>
       <h3>浏览和跳转</h3>
-      <p>蓝色和圆点表示运行中，绿色和对勾表示已完成未读。双色表示两种状态并存。按 ⌥F2 直达下一条已完成未读对话，按 ⌥F1 回到画布。也可按 ⇧⌘M 或点底栏「返回地图」。在「总览」中可以用书签把整条工作区分支加入「工作区」集中跟进。</p>
+      <p>蓝色和圆点表示运行中，绿色和对勾表示已完成未读。双色表示两种状态并存。按 ⌥F2 可打开 Bot 对话或定位到所属工作区。普通工作区会保留未读提醒。按 ⌥F1 回到画布。也可按 ⇧⌘M 或点底栏「返回地图」。在「总览」中可以用书签把整条工作区分支加入「工作区」集中跟进。</p>
       <p>名称较长时会换行。工作区名称与 Git 分支名不同时，下方另列分支名。可以搜索这两个名称。单击工作区卡片直接打开对应工作区。单击项目保持当前画布不变。用加减号展开或收起下级。右键提供更多操作。右键项目或 Bot 选择「标签与归属」进行编辑。点 #标签 可以精确筛选，再点一次取消。点 +数字 可查看其他标签。右键工作区或 Bot 选择「加入工作区」，就能在精简列表里跟进。</p>
       <p>右键本机 Git 项目或工作区，选择新建一级或子分支工作区。按回车创建并进入，也可仅创建留在画布。</p>
       <p>拖动空白平移，滚动鼠标滚轮或触控板捏合缩放。触控板双指滑动平移。按 / 搜索，按 F 适应画布。右上角可以切换专注画布。</p>

@@ -3,7 +3,7 @@ import { attachBoards } from './boards.mjs'
 import { attachCanvas } from './canvas.mjs'
 import { eligibleTalk } from './groups.mjs'
 import { createWatch } from './watch.mjs'
-import { readTurns, localTabs, chooseUnread, enterUnread } from './unread.mjs'
+import { readTurns, chooseUnread, enterUnread } from './unread.mjs'
 import { attachReturn } from './return-map.mjs'
 import { readFrequency } from './frequency.mjs'
 import { readSchedules } from './schedules.mjs'
@@ -16,7 +16,7 @@ import { ORG_KEY, readOrg, annotate, changeOrg, validId as valid } from './organ
 const STORE = 'chat-projects.v1'
 const readAssignments = x => Object.fromEntries(Object.entries(x || {}).filter(([k,v])=>valid(k)&&valid(v)))
 
-export function start(orca, run=cli, activity=run===cli?readFrequency:null, schedules=readSchedules, options={}) {
+export function start(orca, run=cli, activity=run===cli?readFrequency:null, schedules=readSchedules) {
   attachBoards(orca)
   const watch=createWatch(orca)
   const read=collector(run)
@@ -48,16 +48,19 @@ export function start(orca, run=cli, activity=run===cli?readFrequency:null, sche
       if(!check.ok)return failed('storage')
       changed=last?.snapshot.desk?.rev!==check.view.rev
       if(!check.completed.length)return failed(check.view.unread.length?'expired':'empty')
-      const tabs=options.tabs||(run===cli?localTabs():null)
-      if(!tabs)return failed('unavailable')
-      const target=chooseUnread(check.completed,data,await tabs.list(),visited)
+      const target=chooseUnread(check.completed,data,visited)
+      const allowed=()=>canJump()&&!ctx?.signal?.aborted
       if(!target)return failed('unavailable')
-      if(ctx?.signal?.aborted||!canJump())return failed('expired')
+      if(!allowed())return failed('expired')
       if(input?.position)home.leave(input,ctx)
       restorePanel=home.prepareBot(input,ctx,target)
-      if(!await enterUnread(target,run,tabs,{host:orca.host,allowed:canJump}))return failed('unconfirmed')
+      const destination=await enterUnread(target,run,{host:orca.host,allowed})
+      if(!destination||!allowed())return failed('unconfirmed')
       entered=true
       visited=visited.filter(k=>k!==target.spaceId).concat(target.spaceId).slice(-1200)
+      if(destination==='workspace'){
+        return {ok:true,code:'workspace',message:'已定位工作区，请手动选择对话。未读提醒已保留。'}
+      }
       const ack=await watch.sync(s,{op:'readOne',rev:check.view.rev,id:target.id,spaceId:target.spaceId,at:target.at})
       if(!ack.ok||ack.completed.some(t=>t.id===target.id))return failed('changed')
       changed=true
@@ -74,7 +77,7 @@ export function start(orca, run=cli, activity=run===cli?readFrequency:null, sche
   }
   orca.commands?.register('nextUnread',async (_,ctx)=>{
     const result=await nextUnread(null,ctx)
-    if(!result.ok&&result.code!=='busy')return result.message
+    if(result.code!=='busy')return result.message
   })
   orca.panels.handle('map.nextUnread',(input,ctx)=>nextUnread(input,ctx))
   orca.panels.handle('map.showEditor',(_,ctx)=>masked?failed('masked'):home.showEditor(ctx))

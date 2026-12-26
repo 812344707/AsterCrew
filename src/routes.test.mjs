@@ -55,6 +55,15 @@ test('prefer an exact live terminal, report a workspace fallback explicitly when
   assert.equal((await navigate(terminal,host,router({noFocus:true}).run)).code,'workspace')
   assert.equal((await navigate(target,{call:async()=>({truncated:true,workspaces:[hostRow]})},fresh.run)).code,'expired')
 })
+test('a nested terminal focus result takes precedence over an unconfirmed request',async()=>{
+  const terminal={...target,kind:'terminal',terminal:'term_D',session:'D'}
+  for(const confirmed of [true,false]){
+    const base=router()
+    const run=async args=>args[0]==='terminal'?{focus:{navigated:confirmed},navigated:!confirmed}:base.run(args)
+    const host={call:async k=>k==='workspace.list'?{workspaces:[hostRow]}:{opened:true}}
+    assert.equal((await navigate(terminal,host,run)).code,confirmed?'terminal':'workspace')
+  }
+})
 function mock(run,overrides={}){
   const events=[],handlers={},saved=new Map()
   const storage={get:async key=>saved.get(key),set:async (key,v)=>saved.set(key,v),...overrides}
@@ -115,7 +124,7 @@ async function sidebarCase({context=mapPanel,change,reply,openPanel}={}){
     }
     if(args[2]==='open'){
       focusCalls++
-      return reply?reply():{opened:true,focused:true}
+      return reply?reply():{bot:route.name,chatId:route.chat,title:null,focused:true}
     }
     const result=await run(args)
     if(focusCalls&&args[0]==='worktree'){
@@ -193,7 +202,7 @@ test('an early panel remount can recover the selected row before the Bot focus r
       entries++
       // Opening the Bot can reconstruct the sidebar before the CLI returns.
       early=await call('entry',{},mapPanel)
-      return {opened:true,focused:true}
+      return {bot:route.name,chatId:route.chat,title:null,focused:true}
     }
     if(args[0]==='plugin'&&args[1]==='list')return listing()
     if(args[0]==='plugin'){

@@ -846,7 +846,7 @@ function showBot(id){
 }
 function help(){
  dialog('本机智能看板',`<p>数据来自此电脑上的 Orca。问题由本地规则解析，不调用外部模型，也不读完整对话。面板内不发送消息。</p>
- <h3>连续查看完成的对话</h3><p>在 Orca 工作区按 ⌥F2，直接进入下一条已完成未读的对话，优先切换工作区。按 ⌥F1 返回地图。⌥ 是 Option 键，功能键默认调整亮度时可同时按住 fn 或地球键。底栏也提供「下一条未读」和「返回地图」。</p>
+ <h3>连续查看完成的对话</h3><p>按 ⌥F2 轮流查看已完成未读的对话。Bot 可直接进入具体对话。普通对话会打开所属工作区，请手动选择对话，核对后点绿色对勾确认该工作区的提醒。按 ⌥F1 返回地图。⌥ 是 Option 键，功能键默认调整亮度时可同时按住 fn 或地球键。底栏也提供「下一条未读」和「返回地图」。</p>
  <p>蓝色「工作中」表示当前有任务在运行。绿色「已完成未读」表示有完成提醒尚未确认。两种标签可同时出现。只跟进书签覆盖范围内的新完成提醒。成功切换后仅将目标对话标为已读。</p>
  <h3>试试这些问题</h3><div class="tree">${['哪些对话在等我确认？','按机器人统计工作量','哪些 Bot 对话没有归属？','查看待办','查看派工分支','哪些对话超过三天没有更新？','查看异常'].map(s=>`<button data-question="${s}"><span class="item">${s}</span>${icon('right')}</button>`).join('')}</div>
  <h3>怎样读图</h3><p>上方分类是全团队的总数。全部对话由 Bot 对话与工作区对话组成。派工、关联待办可能指向同一条对话，各分类不能相加。待办按 Bot 和编号计数。终端单独显示。</p>
@@ -1036,7 +1036,8 @@ const actions={
   if(mask||busy||box.open)return
   try{
    const result=await request('nextUnread')
-   if(!result?.ok)toast(result?.message||'未能确认跳转，已保留未读')
+   if(result?.message)toast(result.message)
+   else if(!result?.ok)toast('未能确认跳转，已保留未读')
   }catch{toast('未能确认跳转，请刷新核对')}
  },
  sort:()=>{sort=sort==='new'?'old':sort==='old'?'focus':'new';page=0;drawTable()},

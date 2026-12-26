@@ -65,10 +65,14 @@ export async function navigate(route, host, run, allowed=()=>true) {
     const result = await openChats(run, route.name)
     if (result.truncated || (result.bot && result.bot !== route.name) || (result.botId && result.botId !== route.botId)) return {ok:false,code:'expired'}
     const matches = result.chats.filter(c => !c.closed && c.id === route.chat)
-    if (matches.length !== 1 || !safeArg(route.chat) || !allowed()) return {ok:false,code:'expired'}
+    if (matches.length !== 1 || !safeArg(route.chat) || !(await allowed())) return {ok:false,code:'expired'}
     const r = await run(['bot','chats','open',route.chat,'--bot',route.name,'--focus'])
-    if (r.opened === false || r.focused === false) return {ok:false, code:'not_focused'}
-    return {ok:true,code:r.focused === true ? 'chat' : 'requested'}
+    // The public command echoes the Bot and chat ID. A successful CLI exit
+    // alone is not evidence that this particular conversation received focus.
+    if (r?.focused !== true || r.bot !== route.name || !sid(r.chatId) || sid(r.chatId) !== sid(route.chat)) {
+      return {ok:false,code:'not_focused'}
+    }
+    return {ok:true,code:'chat'}
   }
   if (!route.wid) return {ok:false,code:'expired'}
   const inventory = await listSpaces(run)
@@ -82,7 +86,7 @@ export async function navigate(route, host, run, allowed=()=>true) {
     if (agents.length === 1) {
       try {
         const r = await run(['terminal','switch','--terminal',route.terminal])
-        if (r.navigated === true) return {ok:true,code:'terminal'}
+        if ((r?.focus?.navigated ?? r?.navigated) === true) return {ok:true,code:'terminal'}
       } catch { /* The terminal may have exited. Offer the workspace. */ }
     }
   }

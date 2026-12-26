@@ -27,49 +27,41 @@ async function fixture(){
       entries[n]=a;w.agents.push(a)
     }
   }
-  const flags={active:{},truncated:false}
+  const flags={truncated:false}
+  const activate=w=>{for(const other of spaces)other.isActive=other===w}
   const run=async args=>{
     const cmd=args.slice(0,2).join(' ');calls.push(cmd)
-    if(cmd==='worktree ps')return {worktrees:clone(spaces),truncated:flags.truncated}
-    if(cmd==='agent list')return {agents:spaces.flatMap(w=>w.agents.map(a=>({kind:'chat',state:a.state,
+    if(cmd==='worktree ps'){
+      flags.beforeCheck?.()
+      return {worktrees:clone(spaces),truncated:flags.truncated}
+    }
+    if(cmd==='agent list')return {agents:spaces.flatMap(w=>w.agents.map(a=>({kind:a.hasLivePty?'terminal':'chat',state:a.state,
       hostId:w.hostId,worktreeId:w.worktreeId,paneKey:a.paneKey,orcaSessionId:a.orcaSessionId,
       lastAssistantMessage:'MUST_NOT_LEAK',agent:'Codex',title:'示例'})))}
     if(cmd==='bot list')return {bots:[]}
     if(cmd==='orchestration worker-list')return {workers:[]}
     throw Error('unexpected test operation')
   }
-  const tabs={
-    list:async()=>spaces.map(w=>{
-      const tabs=w.agents.map(a=>{
-        const sessionId=a.orcaSessionId.split(':').at(-1),id='agent-session:'+sessionId
-        return {type:'agent-session',id,sessionId,isActive:id===flags.active[w.worktreeId]}
-      })
-      return {worktree:w.worktreeId,tabs,activeTabId:flags.active[w.worktreeId]}
-    }),
-    activate:async t=>{
-      opened.push(t.tabId)
-      assert.ok(spaces.find(w=>w.worktreeId===t.wid)?.isActive)
-      flags.active[t.wid]=t.tabId
-      const result=(await tabs.list()).find(w=>w.worktree===t.wid)
-      await flags.onActivate?.(t)
-      return result
-    }
-  }
   const orca={commands:{register:(k,f)=>handlers[k]=f},
     panels:{handle:(k,f)=>handlers[k]=f,post:(k,v)=>posts.push([k,v])},
     host:{call:async (k,v)=>{
-      if(k==='workspace.list')return {workspaces:spaces.map(w=>({id:'worktree:'+w.worktreeId,
-        kind:'worktree',hostId:w.hostId,path:w.path}))}
+      if(k==='workspace.list'){
+        const workspaces=spaces.map(w=>({id:'worktree:'+w.worktreeId,
+          kind:'worktree',hostId:w.hostId,path:w.path}))
+        flags.onList?.(workspaces)
+        return {workspaces,truncated:flags.truncateHost}
+      }
       if(k==='workspace.open'){
         if(flags.refuse)return {opened:false}
-        for(const w of spaces)w.isActive='worktree:'+w.worktreeId===v.workspaceId
+        opened.push(v.workspaceId)
+        activate(spaces.find(w=>'worktree:'+w.worktreeId===v.workspaceId))
         flags.onOpen?.()
         return {opened:true}
       }
       assert.equal(k,'statusBar.update')
     }},
     storage:{get:async k=>clone(store.get(k)),set:async(k,v)=>store.set(k,clone(v))}}
-  start(orca,run,null,null,{tabs})
+  start(orca,run,null,null)
   const snap=await handlers['map.snapshot']()
   const pin=await handlers['map.watch']({op:'add',rev:snap.desk.rev,id:snap.workspaces[0].project})
   assert.ok(pin.ok)
@@ -80,7 +72,7 @@ async function fixture(){
   }
   const next=(extra={})=>handlers['map.nextUnread'](extra,ctx)
   const data=()=>readTurns(run,{bots:[]},{})
-  return {handlers,store,opened,calls,posts,spaces,entries,tabs,flags,snap,finish,next,data,state,host:orca.host}
+  return {handlers,store,opened,calls,posts,spaces,entries,flags,snap,finish,next,data,state,host:orca.host}
 }
 test('Orca binds Option-F1 and Option-F2 natively, retains return fallback and original capabilities',()=>{
   const manifest=JSON.parse(src('orca-plugin.json'))
@@ -92,32 +84,40 @@ test('Orca binds Option-F1 and Option-F2 natively, retains return fallback and o
   assert.deepEqual(statusBarItems.map(x=>x.command),['returnToMap','nextUnread'])
   assert.deepEqual(manifest.capabilities.map(x=>x.kind),['workspace:read','agent:read','workspace:write','storage:own'])
 })
-test('next command rotates workspaces and consumes only one confirmed conversation at a time',async()=>{
+test('workspace-only navigation rotates by owner, never marks a conversation read and ignores caller input',async()=>{
   const f=await fixture()
   for(let i=1;i<=6;i++)f.finish(i)
   const command=f.handlers.nextUnread
-  assert.equal(await command({tabId:'agent-session:session-6'}),undefined)
-  assert.equal(f.state().turns[idFor('A',1)].unread,false)
-  assert.ok(f.state().turns[idFor('A',4)].unread)
+  const msg=await command({workspaceId:'worktree:D',terminal:'term_untrusted'})
+  assert.match(msg,/工作区.*手动选择对话.*保留/)
   assert.equal(f.state().turns[idFor('D',6)],undefined)
-  for(const remaining of [3,2,1,0])assert.deepEqual(await f.next(),{ok:true,remaining})
-  assert.deepEqual(f.opened,[1,2,3,4,5].map(n=>'agent-session:session-'+n))
-  assert.equal(await command(),'没有已完成的未读对话')
+  for(let i=0;i<3;i++)assert.deepEqual(await f.next({id:idFor('D',6)}),{ok:true,code:'workspace',message:msg})
+  assert.deepEqual(f.opened,['worktree:A','worktree:B','worktree:C','worktree:A'])
   assert.equal(f.calls.filter(x=>x==='bot list').length,1)
+  const snap=await f.handlers['map.snapshot']()
+  assert.equal(snap.desk.unread.length,3)
+  assert.equal(snap.desk.unreadRows.length,5)
   assert.ok(!f.calls.some(x=>/open|send|create|switch/.test(x)))
-  assert.equal((await f.handlers['map.snapshot']()).desk.unread.length,0)
-  assert.doesNotMatch(JSON.stringify([f.state(),f.posts,f.snap]),/session-|pane-|instance-|test\/only|MUST_NOT_LEAK|repo-first/)
+  assert.doesNotMatch(JSON.stringify([f.state(),f.posts,f.snap,msg]),/session-|pane-|instance-|test\/only|MUST_NOT_LEAK|repo-first/)
+  const all=await f.handlers['map.watch']({op:'readAll',rev:snap.desk.rev})
+  assert.equal(all.ok,true)
+  assert.equal(await command(),'没有已完成的未读对话')
 })
-test('prefer the next workspace, then another chat in the same workspace ahead of the current tab',async()=>{
+test('a single active workspace remains unread even after repeated successful opens',async()=>{
   const f=await fixture()
-  for(const i of [1,2,4])f.finish(i)
-  f.spaces[3].isActive=false;f.spaces[0].isActive=true
-  f.flags.active.A='agent-session:session-1'
-  assert.equal((await f.next()).remaining,2)
-  assert.deepEqual(f.opened,['agent-session:session-2'])
-  f.spaces[1].isActive=false;f.spaces[0].isActive=true
-  assert.equal((await f.next()).remaining,1)
-  assert.equal(f.opened[1],'agent-session:session-4')
+  f.finish(1);f.finish(4)
+  for(let i=0;i<2;i++)assert.equal((await f.next()).code,'workspace')
+  assert.deepEqual(f.opened,['worktree:A','worktree:A'])
+  assert.ok(f.state().turns[idFor('A',1)].unread)
+  assert.ok(f.state().turns[idFor('A',4)].unread)
+})
+test('live terminals remain outside the conversation queue',async()=>{
+  const f=await fixture()
+  Object.assign(f.entries[1],{hasLivePty:true,address:'term_example'})
+  f.finish(1)
+  assert.equal((await f.next()).code,'empty')
+  assert.ok(!f.calls.includes('terminal switch'))
+  assert.equal(f.opened.length,0)
 })
 test('a busy keypress, hidden names, an open dialog or a cancelled command cannot advance the queue',async()=>{
   const f=await fixture();f.finish(1);f.finish(2)
@@ -151,7 +151,7 @@ test('newer, running, interrupted and missing turns cannot be consumed using a s
   assert.ok(f.state().turns[idFor('A',1)].unread)
   assert.equal(f.opened.length,0)
 })
-test('a closed, duplicate, foreign, ambiguous or displaced tab never falls back to opening a workspace',async()=>{
+test('reject a closed, foreign, ambiguous or displaced target before opening its workspace',async()=>{
   const f=await fixture();f.finish(1)
   const data=await f.data(),s=data.model.snapshot,t=reconcile(f.state(),s).completed[0]
   assert.ok(targetFor(t,data))
@@ -169,58 +169,65 @@ test('a closed, duplicate, foreign, ambiguous or displaced tab never falls back 
     const copy=clone(data);mutation(copy)
     assert.equal(targetFor(t,copy),undefined)
   }
-  for(const mutation of [
-    s=>s[0].tabs.shift(),s=>s[0].tabs[0].type='terminal',s=>s[0].tabs[0].sessionId='other',
-    s=>s[0].tabs.push(s[0].tabs[0]),s=>s.push(s[0]),s=>s[0].worktree='another'
-  ]){
-    const tabs=await f.tabs.list();mutation(tabs)
-    assert.equal(chooseUnread([t],data,tabs),undefined)
-  }
-  f.tabs.list=async()=>[]
-  assert.equal((await f.next()).code,'unavailable')
+  let checks=0
+  f.flags.beforeCheck=()=>{if(++checks===2)f.spaces[0].agents.shift()}
+  assert.equal((await f.next()).ok,false)
   assert.equal(f.opened.length,0)
   assert.ok(f.state().turns[t.id].unread)
 })
-test('a lost reply, switched workspace instance or later completion during navigation keeps the reminder',async()=>{
+test('workspace resolution requires a complete, unambiguous host list and a fresh turn before opening',async()=>{
+  for(const change of [
+    (f,l)=>l.push(l[0]),(f,l)=>l[0].hostId='remote',(f,l)=>l[0].path='/changed',
+    f=>f.flags.truncateHost=true,f=>f.spaces[0].worktreeInstanceId='replaced',
+    f=>f.entries[1].state='working',f=>f.entries[1].mainAgent.stateStartedAt++
+  ]){
+    const f=await fixture();f.finish(1)
+    f.flags.onList=list=>change(f,list)
+    assert.equal((await f.next()).code,'unconfirmed')
+    assert.equal(f.opened.length,0)
+    assert.ok(f.state().turns[idFor('A',1)].unread)
+  }
+})
+test('a lost reply, change of instance, turn or workspace during navigation keeps the reminder',async()=>{
   for(const mutate of [
     f=>{throw Error('MUST_NOT_LEAK')},
     f=>f.spaces[0].worktreeInstanceId='new',
     f=>f.entries[1].mainAgent.stateStartedAt++,
     f=>f.entries[1].state='working',
-    f=>f.store.get(WATCH_KEY).rev++,
-    f=>f.tabs.list=async()=>[]
+    f=>f.spaces[0].agents.shift()
   ]){
     const f=await fixture();f.finish(1)
-    f.flags.onActivate=()=>mutate(f)
+    f.flags.onOpen=()=>mutate(f)
     const result=await f.next()
     assert.equal(result.ok,false);assert.doesNotMatch(JSON.stringify(result),/MUST_NOT_LEAK/)
     assert.ok(f.state().turns[idFor('A',1)].unread)
     assert.equal(f.opened.length,1)
   }
 })
-test('acknowledgement waits for the desktop to report both selected workspace and selected conversation',async()=>{
+test('wait for the desktop to confirm the active workspace without repeating the request',async()=>{
   const f=await fixture();f.finish(1)
-  const data=await f.data(),s=data.model.snapshot,t=reconcile(f.state(),s).completed[0]
-  const target=targetFor(t,data)
   let n=0
-  const get=f.tabs.list
-  f.flags.onActivate=()=>{
-    f.tabs.list=async()=>{
-      const snapshots=await get()
-      if(++n===1)snapshots[0].activeTabId='another'
-      return snapshots
-    }
+  f.flags.onOpen=()=>{
+    f.spaces[0].isActive=false
+    f.flags.beforeCheck=()=>{if(++n===2)f.spaces[0].isActive=true}
   }
-  assert.equal(await enterUnread(target,async()=>({worktrees:f.spaces}),f.tabs,{host:f.host}),true)
+  assert.equal((await f.next()).code,'workspace')
   assert.equal(n,2)
+  assert.equal(f.opened.length,1)
 })
-test('a refused workspace switch or replacement between the two selections preserves the unread chat',async()=>{
-  for(const change of [f=>{f.flags.refuse=true},f=>{f.flags.onOpen=()=>{f.spaces[0].worktreeInstanceId='replaced'}}]){
-    const f=await fixture();f.finish(1);change(f)
-    assert.equal((await f.next()).code,'unconfirmed')
-    assert.equal(f.opened.length,0)
-    assert.ok(f.state().turns[idFor('A',1)].unread)
-  }
+test('a refused workspace switch preserves the unread chat',async()=>{
+  const f=await fixture();f.finish(1);f.flags.refuse=true
+  assert.equal((await f.next()).code,'unconfirmed')
+  assert.equal(f.opened.length,0)
+  assert.ok(f.state().turns[idFor('A',1)].unread)
+})
+test('a command cancelled between host resolution and opening performs no write',async()=>{
+  const f=await fixture();f.finish(1)
+  const job=new AbortController()
+  f.flags.onList=()=>job.abort()
+  assert.equal((await f.handlers['map.nextUnread']({}, {signal:job.signal})).ok,false)
+  assert.equal(f.opened.length,0)
+  assert.ok(f.state().turns[idFor('A',1)].unread)
 })
 test('running, completed unread, dual and idle cards retain both status signals in tree and overview',async()=>{
   const f=await fixture()
@@ -257,46 +264,45 @@ async function botFixture(){
   const w={hostId:'local',worktreeId:'home-1',path:'/synthetic/home',botHome:true,bot:'示例助手',
     botOwner:{botId:'mock-1'},agents:[agent]}
   const b={id:'mock-1',name:w.bot,chats:[{id:'chat:orca_session_id:bot-1',session:'bot-1',home:true}],items:[]}
-  const snapshots=[{worktree:w.worktreeId,tabs:[{type:'agent-session',id:'agent-session:bot-1',sessionId:'bot-1'}]}]
-  const tabs={list:async()=>snapshots,activate:async()=>assert.fail('Bot activation must verify the specific chat')}
   const flags={closed:false,focus:true}
   const opened=[]
   const run=async args=>{
     switch(args.slice(0,2).join(' ')){
       case 'worktree ps':return {worktrees:[w]}
-      case 'agent list':return {agents:[{...agent,worktreeId:w.worktreeId,kind:'chat',hostId:'local'}]}
+      case 'agent list':return {agents:w.agents.map(a=>({...a,worktreeId:w.worktreeId,kind:'chat',hostId:'local'}))}
+      case 'orchestration worker-list':return {workers:[]}
+      case 'bot item':return {botId:b.id,items:[]}
       case 'bot list':return {bots:[{...b}]}
       case 'bot chats':
         if(args[2]!=='open')return {bot:b.name,chats:b.chats.map(c=>({...c,closed:flags.closed}))}
         opened.push(args)
-        if(!flags.focus)return {opened:true,focused:false}
+        if(!flags.focus)return {bot:b.name,chatId:args[3],title:null,focused:false}
         w.isActive=true
-        snapshots[0].activeTabId=snapshots[0].tabs[0].id
-        snapshots[0].tabs[0].isActive=true
-        return {opened:true,focused:true}
+        flags.onFocus?.()
+        return flags.response??{bot:b.name,chatId:args[3],title:'MUST_NOT_LEAK',focused:true}
       default:assert.fail('unknown command')
     }
   }
   const data=await readTurns(run,{bots:[b]}, {})
   const turn={id:keyOf('chat',b.id,'bot-1'),spaceId:keyOf('bot',b.id),at:180}
-  return {w,agent,b,tabs,run,flags,opened,data,turn,snapshots}
+  return {w,agent,b,run,flags,opened,data,turn}
 }
 test('next unread targets the exact local marked Bot session and confirms activation without a workspace fallback',async()=>{
   const f=await botFixture()
-  const t=chooseUnread([f.turn],f.data,f.snapshots)
+  const t=chooseUnread([f.turn],f.data)
   assert.equal(t.kind,'chat')
-  assert.ok(await enterUnread(t,f.run,f.tabs,{}))
+  assert.equal(await enterUnread(t,f.run,{}),'chat')
   assert.deepEqual(f.opened,[['bot','chats','open','chat:orca_session_id:bot-1','--bot','示例助手','--focus']])
 })
-test('skip Bot sessions when owner, instance, pane, time or active tab cannot be corroborated',async()=>{
+test('skip Bot sessions when owner, instance, pane, time or open session cannot be corroborated',async()=>{
   for(const mut of [
     f=>f.w.botOwner.botId='another',f=>f.w.hostId='remote',f=>f.agent.state='working',
     f=>f.agent.stateStartedAt++,f=>f.agent.paneKey='changed',f=>f.w.isArchived=true,
-    f=>f.snapshots[0].tabs[0].sessionId='unrelated',f=>f.turn.spaceId=keyOf('bot','other'),
+    f=>f.agent.orcaSessionId='unrelated',f=>f.turn.spaceId=keyOf('bot','other'),
     f=>f.data.local.push({...f.data.local[0]})]){
     const f=await botFixture()
     mut(f)
-    assert.equal(chooseUnread([f.turn],f.data,f.snapshots),undefined)
+    assert.equal(chooseUnread([f.turn],f.data),undefined)
     assert.equal(f.opened.length,0)
   }
 })
@@ -307,7 +313,85 @@ test('a closed, changed or unconfirmed Bot target never consumes an unread turn'
     if(issue==='closed')f.flags.closed=true
     if(issue==='changed')f.w.worktreeInstanceId='different'
     if(issue==='focus')f.flags.focus=false
-    assert.equal(await enterUnread(t,f.run,f.tabs,{allowed:()=>issue!=='masked'}),false)
+    assert.equal(await enterUnread(t,f.run,{allowed:()=>issue!=='masked'}),false)
     assert.equal(f.opened.length,issue==='focus'?1:0)
+  }
+})
+
+test('Bot focus must positively confirm opening and selecting the verified chat',async()=>{
+  const right={bot:'示例助手',chatId:'chat:orca_session_id:bot-1',title:null,focused:true}
+  for(const response of [{opened:true},{focused:true},{...right,focused:false},{...right,bot:'其他助手'},
+    {...right,chatId:'other'},{...right,chatId:null},{...right,focused:undefined}]){
+    const f=await botFixture()
+    f.flags.response=response
+    assert.equal(await enterUnread(targetFor(f.turn,f.data),f.run,{}),false)
+    assert.equal(f.opened.length,1)
+  }
+})
+test('a new Bot turn invalidates the shortcut both before focus and after confirmation',async()=>{
+  for(const before of [true,false]){
+    const f=await botFixture()
+    const change=()=>f.agent.stateStartedAt++
+    if(!before)f.flags.onFocus=change
+    const run=async args=>{
+      const result=await f.run(args)
+      if(before&&args.join(' ').startsWith('bot chats --bot'))change()
+      return result
+    }
+    assert.equal(await enterUnread(targetFor(f.turn,f.data),run,{}),false)
+    assert.equal(f.opened.length,before?0:1)
+  }
+})
+test('unread navigation uses public workspace operations and local CLI helpers only',()=>{
+  const code=src('src/unread.mjs')
+  assert.deepEqual([...code.matchAll(/^import .+ from '([^']+)'/gm)].map(x=>x[1]),[
+    'node:timers/promises','./cli.mjs','./collect.mjs','./model.mjs','./organization.mjs'])
+  assert.doesNotMatch(code,/\b(?:require|import)\s*\(|createRequire|process\./)
+  assert.deepEqual([...code.matchAll(/host\.call\('([^']+)'/g)].map(x=>x[1]),['workspace.list','workspace.open'])
+  assert.match(src('ui/board.js'),/result\?\.message/)
+})
+
+async function watchedBot(){
+  const f=await botFixture()
+  const {w,b}=f
+  w.agents.push({...f.agent,paneKey:'second-pane',orcaSessionId:'orca_session_id:bot-2'})
+  b.chats.push({id:'chat:orca_session_id:bot-2',session:'bot-2',home:false})
+  const handlers={},store=new Map()
+  const host={call:async k=>assert.equal(k,'statusBar.update')}
+  start({host,commands:{register:(k,fn)=>handlers[k]=fn},
+    panels:{handle:(k,fn)=>handlers[k]=fn,post(){}},
+    storage:{get:async k=>clone(store.get(k)),set:async (k,v)=>store.set(k,clone(v))}},f.run,null,null)
+  const snap=await handlers['map.snapshot']()
+  const added=await handlers['map.watch']({op:'add',rev:snap.desk.rev,id:snap.bots[0].id})
+  assert.equal(added.ok,true)
+  const state=()=>store.get(WATCH_KEY)
+  w.agents.forEach((agent,i)=>{agent.stateStartedAt=state().pins[0].since+100+i})
+  const next=()=>handlers['map.nextUnread']({},ctx)
+  return {...f,handlers,state,next,second:keyOf('chat',b.id,'bot-2')}
+}
+test('the public Bot command acknowledges one confirmed turn, keeping its unread sibling intact',async()=>{
+  const f=await watchedBot()
+  assert.equal(await f.handlers.nextUnread(),undefined)
+  assert.equal(f.state().turns[f.turn.id].unread,false)
+  assert.equal(f.state().turns[f.second].unread,true)
+  assert.deepEqual(await f.next(),{ok:true,remaining:0})
+  assert.deepEqual(f.opened.map(a=>a[3]),f.b.chats.map(c=>c.id))
+  assert.equal(await f.handlers.nextUnread(),'没有已完成的未读对话')
+  assert.doesNotMatch(JSON.stringify(f.state()),/test-pane|bot-1|bot-2|synthetic|MUST_NOT_LEAK/)
+})
+test('unconfirmed Bot focus, stale storage and a later completion never clear either chat',async()=>{
+  for(const change of [
+    f=>{f.flags.focus=false}, f=>{f.flags.response={focused:true}},
+    f=>{f.flags.response={bot:f.b.name,chatId:f.b.chats[1].id,focused:true}},
+    f=>{f.flags.onFocus=()=>f.state().rev++},
+    f=>{f.flags.onFocus=()=>f.agent.stateStartedAt++},
+    f=>{f.flags.onFocus=()=>f.agent.state='working'}
+  ]){
+    const f=await watchedBot()
+    change(f)
+    assert.equal((await f.next()).ok,false)
+    assert.equal(f.opened.length,1)
+    assert.ok(f.state().turns[f.turn.id].unread)
+    assert.ok(f.state().turns[f.second].unread)
   }
 })

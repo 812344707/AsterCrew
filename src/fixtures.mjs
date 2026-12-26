@@ -26,7 +26,7 @@ export function router({closed=false,moved=false,sameName=false,failing='',noFoc
     switch(key){
       case 'automations list':return {automations:[]}
       case 'bot list':return {bots:[{id:'A',name:'助手 A',agent:'Codex'},...(sameName?[{id:'B',name:'助手 A'}]:[])]}
-      case 'bot chats':return args[2]==='open'?{opened:true,focused:!noFocus}:
+      case 'bot chats':return args[2]==='open'?{bot:'助手 A',chatId:'chat:orca_session_id:A0',title:null,focused:!noFocus}:
         {bot:'助手 A',chats:[{...bot().chats[0],closed,lastActivityAt:102,lastAssistantMessage:ignored},{id:'chat:Z',closed:true}]}
       case 'bot item':return {botId:'A',items:[{chat:{id:'chat:A0'},title:'复核',number:4,status:'needs_you',body:ignored}]}
       case 'agent list':return {agents:[

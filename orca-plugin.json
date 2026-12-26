@@ -2,8 +2,8 @@
   "manifestVersion": 2,
   "id": "astercrew",
   "name": "AsterCrew · AI 星图",
-  "version": "0.13.0",
-  "description": "Map projects, branches and bots on one canvas. 看清工作状态，一键跳到已完成的未读对话。中文界面，面向 macOS。",
+  "version": "0.13.1",
+  "description": "Map projects, branches and bots on one canvas. 查看工作状态，一键定位有未读的工作区或 Bot 对话。中文界面，面向 macOS。",
   "author": { "name": "812344707", "url": "https://github.com/812344707" },
   "repository": "https://github.com/812344707/AsterCrew",
   "homepage": "https://github.com/812344707/AsterCrew",
@@ -32,7 +32,7 @@
     ],
     "statusBarItems": [
       { "id": "back", "text": "返回地图", "command": "returnToMap", "icon": "branch", "tooltip": "返回 AsterCrew 星图  ⌥F1 或 ⇧⌘M", "alignment": "left" },
-      { "id": "next", "text": "下一条未读", "command": "nextUnread", "icon": "check", "tooltip": "直达下一条已完成的未读对话  ⌥F2", "alignment": "left" }
+      { "id": "next", "text": "下一条未读", "command": "nextUnread", "icon": "check", "tooltip": "定位有完成提醒的工作区或 Bot 对话  ⌥F2", "alignment": "left" }
     ],
     "panels": [
       { "id": "map", "title": "AsterCrew · AI 星图", "icon": {
